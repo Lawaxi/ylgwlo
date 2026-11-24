@@ -285,7 +285,10 @@ class Database:
         ORDER BY count DESC, MAX(r.timestamp) ASC
         """
         return self._execute_query(sql, (str(group_id), bring_threshold))
-
+    
+    def get_all_wishes(self) -> List[Dict[str, Any]]:
+        sql = "SELECT * FROM wishes"
+        return self._execute_query(sql)
         
     def add_or_update_wish(self, group_id: str, qq: str, target: str, remaining_tries: int = 10) -> bool:
         """保存或更新用户的许愿状态到数据库"""

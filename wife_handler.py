@@ -20,6 +20,22 @@ class WifeHandler:
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
         self.star_in_birthday: List[int] = []
+        
+        try:
+            wishes = self.db.get_all_wishes()
+            Wish.restore([
+                {
+                    "user_id": self.db.get_user_id_by_numbers(
+                        item["group_id"], item["qq"]
+                    ),
+                    "target": item["target"],
+                    "remaining_tries": item["remaining_tries"]
+                }
+                for item in wishes
+            ])
+            logger.info(f"【许愿恢复】成功恢复 {len(wishes)} 条许愿记录")
+        except Exception as e:
+            logger.error(f"【许愿恢复失败】{e}")
     
     def _get_msg(self, key: str, default: str = "", *args) -> str:
         if not self.cfg:
@@ -106,10 +122,16 @@ class WifeHandler:
                     sense = min(sense + 10, 100)
                     wish_msg = f"\n许愿成功：本次情愫 {sense - 10}% 增加为 {sense}%！coins+20"
                     Wish.remove(internal_user_id)
+                    self.db.remove_wish(group_id, user_id)
                 else:
                     time_last = wish.reduce()
-                    if time_last == 0:
+                    if time_last <= 0:
                         self.last_wish_target[internal_user_id] = target
+                        self.db.remove_wish(group_id, user_id)
+                    else:
+                        self.db.add_or_update_wish(
+                            group_id, user_id, target, time_last
+                        )
                     wish_msg = f"\n许愿 {target} 失败，您可以重新许愿。" if time_last == 0 \
                             else f"\n当前许愿 {target} 剩余 {time_last} 次。"
             
@@ -287,7 +309,10 @@ class WifeHandler:
                         existing_wish = Wish.get(internal_user_id)
                         return f"\n您有许愿正在进行，{existing_wish.get_time_last()}次抽奖未抽中或任何一次抽中后接受新的许愿"
                     
-                    Wish(internal_user_id, target)
+                    wish = Wish(internal_user_id, target)
+                    self.db.add_or_update_wish(
+                        group_id, user_id, target, wish.remaining_tries
+                    )
                     self.last_wish_target.pop(internal_user_id, None)
                     return f"\n{self._get_msg('wishSuccess', '许愿成功：%s', target)}"
             

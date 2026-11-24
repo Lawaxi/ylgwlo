@@ -161,3 +161,14 @@ class Wish:
         if self.remaining_tries <= 0:
             Wish.remove(self.user_id)
         return self.remaining_tries
+        
+    @staticmethod
+    def restore(wishes: List[Dict[str, Any]]):
+        Wish._wishes.clear()
+        for item in wishes:
+            wish = Wish(
+                int(item["user_id"]),
+                item["target"],
+                int(item["remaining_tries"])
+            )
+            wish.remaining_tries = int(item["remaining_tries"])
