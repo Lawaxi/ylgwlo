@@ -1,15 +1,14 @@
+import asyncio
 import random
 import time
 from typing import Dict, List
 import astrbot.api.message_components as Comp
 from astrbot.api import logger
 from .models import WifeRecord, UserWifeReport, UserMaxSenseReport, Wish
-from .utils import WifeUtil, GroupNameUtil, Chance, RankUtil
+from .utils import WifeUtil, Chance, RankUtil
 
 
 class WifeHandler:
-    
-    API_IMAGE = "https://www.snh48.com/images/member/zp_{}.jpg"
     
     def __init__(self, config, db, cfg=None):
         self.config = config
@@ -19,7 +18,7 @@ class WifeHandler:
         self.last_time: Dict[int, int] = {}
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
-        self.star_in_birthday: List[int] = []
+        self.star_in_birthday: List[str] = []
         
         try:
             wishes = self.db.get_all_wishes()
@@ -95,8 +94,8 @@ class WifeHandler:
                 return
             
             wife_obj = random.choice(star_data)
-            wife_id = int(wife_obj.get("sid", 0))
-            wife_name = wife_obj.get("s", "未知")
+            wife_id = str(wife_obj.get("id", ""))
+            wife_name = self.config.get_display_name(wife_obj) or "未知"
             
             max_sense_record = self.db.get_max_sense_record(wife_id, group_id)
             hq = max_sense_record.get("sense", 0) if max_sense_record else 0
@@ -114,7 +113,8 @@ class WifeHandler:
             if Wish.contains(internal_user_id):
                 wish = Wish.get(internal_user_id)
                 target = wish.get_target()
-                wish_success = wish.match(wife_name)
+                target_name = self.config.get_name_by_id(target)
+                wish_success = wish.match(wife_id)
                 
                 if wish_success:
                     self.db.add_coins(internal_user_id, 20, 2, "许愿成功")
@@ -132,8 +132,8 @@ class WifeHandler:
                         self.db.add_or_update_wish(
                             group_id, user_id, target, time_last
                         )
-                    wish_msg = f"\n许愿 {target} 失败，您可以重新许愿。" if time_last == 0 \
-                            else f"\n当前许愿 {target} 剩余 {time_last} 次。"
+                    wish_msg = f"\n许愿 {target_name} 失败，您可以重新许愿。" if time_last == 0 \
+                            else f"\n当前许愿 {target_name} 剩余 {time_last} 次。"
             
             self.db.append_lottery_record(
                 group_id, 
@@ -143,15 +143,6 @@ class WifeHandler:
                 sense, 
                 wish_success
             )
-            
-            group_name = wife_obj.get("g", "")
-            team_name = wife_obj.get("t", "")
-            display_group = GroupNameUtil.get_group_name(group_name)
-            
-            if display_group.upper() == team_name.upper():
-                location = display_group
-            else:
-                location = f"{display_group} Team {team_name}" if team_name else display_group
             
             hq_user_id = None
             if sense > hq:
@@ -169,31 +160,28 @@ class WifeHandler:
                 Comp.At(qq=user_id),
                 Comp.Plain(
                     (f"{self._get_msg('firstCoinMsg', '本日第一！coins+20')}\n" if first else "") +
-                    f" 今日老婆：{location} {wife_name} ({wife_obj.get('n', '')}) ({wife_obj.get('p', '')})" +
+                    f" 今日老婆：{wife_name}" +
                     f" | 情愫：{sense}% {WifeUtil.recommend(sense)}"
                 )
             ]
 
-            image_url = self.API_IMAGE.format(wife_id)
-            try:
-                import requests
-                headers = {
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                    "Referer": "https://www.snh48.com/"
-                }
-                resp = requests.get(image_url, headers=headers, timeout=5)
-                if resp.status_code == 200:
-                    msg_parts.append(Comp.Image.fromBytes(resp.content))
-                else:
-                    logger.info(f"【图片下载提示】状态码异常: {resp.status_code}，本次不插入图片")
-            except Exception as img_err:
-                logger.info(f"【图片下载失败】: {img_err}，已自动跳过图片展示")
+            image_url = self.config.get_image_url(wife_obj)
+            if image_url:
+                try:
+                    import requests
+                    headers = {
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    }
+                    resp = await asyncio.to_thread(
+                        requests.get, image_url, headers=headers, timeout=5
+                    )
+                    if resp.status_code == 200:
+                        msg_parts.append(Comp.Image.fromBytes(resp.content))
+                    else:
+                        logger.info(f"【图片下载提示】状态码异常: {resp.status_code}，本次不插入图片")
+                except Exception as img_err:
+                    logger.info(f"【图片下载失败】: {img_err}，已自动跳过图片展示")
 
-
-            pocket_id = wife_obj.get("i", "0")
-            if pocket_id != "0":
-                msg_parts.append(Comp.Plain(f"\n{self._get_msg('pocketIdMsg', '口袋ID: %s', pocket_id)}"))
-            
             msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time[internal_user_id])}"))
             
             if chance > 0 or use_chance:
@@ -302,22 +290,31 @@ class WifeHandler:
         try:
             internal_user_id = self.db.get_user_id_by_numbers(group_id, user_id)
             
-            star_data = self.config.get_star_data()
-            for star in star_data:
-                if star.get("s") == target:
-                    if Wish.contains(internal_user_id):
-                        existing_wish = Wish.get(internal_user_id)
-                        return f"\n您有许愿正在进行，{existing_wish.get_time_last()}次抽奖未抽中或任何一次抽中后接受新的许愿"
-                    
-                    wish = Wish(internal_user_id, target)
-                    self.db.add_or_update_wish(
-                        group_id, user_id, target, wish.remaining_tries
-                    )
-                    self.last_wish_target.pop(internal_user_id, None)
-                    return f"\n{self._get_msg('wishSuccess', '许愿成功：%s', target)}"
-            
-            return f"\n{self._get_msg('notFound', '许愿对象不存在')}"
-        
+            matches = self.config.find_stars_by_name(target)
+            if not matches:
+                return f"\n{self._get_msg('notFound', '许愿对象不存在')}"
+
+            if len(matches) > 1:
+                names = "、".join(self.config.get_display_name(m) for m in matches[:5])
+                return "\n" + self._get_msg(
+                    'ambiguousMsg', '有多个同名对象，请用“团名 成员名”许愿：%s', names
+                )
+
+            star = matches[0]
+            star_id = str(star.get("id", ""))
+            star_name = self.config.get_display_name(star)
+
+            if Wish.contains(internal_user_id):
+                existing_wish = Wish.get(internal_user_id)
+                return f"\n您有许愿正在进行，{existing_wish.get_time_last()}次抽奖未抽中或任何一次抽中后接受新的许愿"
+
+            wish = Wish(internal_user_id, star_id)
+            self.db.add_or_update_wish(
+                group_id, user_id, star_id, wish.remaining_tries
+            )
+            self.last_wish_target.pop(internal_user_id, None)
+            return f"\n{self._get_msg('wishSuccess', '许愿成功：%s', star_name)}"
+
         except Exception as e:
             return f"\n{self._get_msg('errorMsg', '系统错误，请稍后再试')}"
     
@@ -382,6 +379,6 @@ class WifeHandler:
     
     def is_in_birthday(self, star: Dict, today: str) -> bool:
         if star.get("birthday") == today:
-            self.star_in_birthday.append(int(star.get("sid", 0)))
+            self.star_in_birthday.append(str(star.get("id", "")))
             return True
         return False

@@ -109,11 +109,11 @@ class Database:
         """
         
         record_table = """
-        CREATE TABLE IF NOT EXISTS lottery_records (
+        CREATE TABLE IF NOT EXISTS idol_lottery_records (
             id INT AUTO_INCREMENT PRIMARY KEY,
             user_id INT NOT NULL,
             group_id VARCHAR(64) NOT NULL,
-            wife_id VARCHAR(64) NOT NULL,
+            wife_id VARCHAR(100) NOT NULL,
             wife_name VARCHAR(128) NOT NULL,
             sense INT DEFAULT 0,
             is_wish TINYINT DEFAULT 0,
@@ -123,11 +123,11 @@ class Database:
         """
         
         wish_table = """
-        CREATE TABLE IF NOT EXISTS wishes (
+        CREATE TABLE IF NOT EXISTS idol_wishes (
             id INT AUTO_INCREMENT PRIMARY KEY,
             group_id VARCHAR(64) NOT NULL,
             qq VARCHAR(64) NOT NULL,
-            target VARCHAR(128) NOT NULL,
+            target VARCHAR(100) NOT NULL,
             remaining_tries INT DEFAULT 10,
             UNIQUE KEY group_qq_wish (group_id, qq)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -169,14 +169,14 @@ class Database:
 
     def get_user_records(self, internal_user_id: int) -> List[Dict[str, Any]]:
         """获取特定用户的抽奖历史记录"""
-        sql = "SELECT * FROM lottery_records WHERE user_id = %s ORDER BY timestamp DESC"
+        sql = "SELECT * FROM idol_lottery_records WHERE user_id = %s ORDER BY timestamp DESC"
         return self._execute_query(sql, (internal_user_id,))
 
     def get_group_rank(self, group_id: str, bring_threshold: int = 80) -> List[Dict[str, Any]]:
         """获取群内带走总数排行（只筛选情愫大于等于阈值的记录）"""
         sql = """
         SELECT r.user_id, u.qq, COUNT(*) as count 
-        FROM lottery_records r
+        FROM idol_lottery_records r
         JOIN users u ON r.user_id = u.id
         WHERE r.group_id = %s AND r.sense >= %s
         GROUP BY r.user_id, u.qq
@@ -197,7 +197,7 @@ class Database:
         import time
     
         sql = """
-        INSERT INTO lottery_records
+        INSERT INTO idol_lottery_records
         (user_id, group_id, wife_id, wife_name, sense, is_wish, timestamp)
         VALUES (%s, %s, %s, %s, %s, %s, %s)
         """
@@ -220,7 +220,7 @@ class Database:
         """获取指定群内某成员的最高情愫记录"""
         sql = """
         SELECT r.*, u.qq
-        FROM lottery_records r
+        FROM idol_lottery_records r
         JOIN users u ON r.user_id = u.id
         WHERE r.wife_id = %s AND r.group_id = %s
         ORDER BY r.sense DESC, r.timestamp ASC
@@ -237,7 +237,7 @@ class Database:
         """获取用户全部抽奖记录"""
         sql = """
         SELECT *
-        FROM lottery_records
+        FROM idol_lottery_records
         WHERE user_id = %s
         ORDER BY timestamp DESC
         """
@@ -252,12 +252,12 @@ class Database:
         """获取用户在群内成为成员情愫王的所有记录，允许并列"""
         sql = """
         SELECT r.*
-        FROM lottery_records r
+        FROM idol_lottery_records r
         WHERE r.user_id = %s
           AND r.group_id = %s
           AND r.sense = (
               SELECT MAX(r2.sense)
-              FROM lottery_records r2
+              FROM idol_lottery_records r2
               WHERE r2.group_id = r.group_id
                 AND r2.wife_id = r.wife_id
           )
@@ -277,7 +277,7 @@ class Database:
             r.user_id,
             u.qq,
             COUNT(*) AS count
-        FROM lottery_records r
+        FROM idol_lottery_records r
         JOIN users u ON r.user_id = u.id
         WHERE r.group_id = %s
           AND r.sense >= %s
@@ -287,13 +287,13 @@ class Database:
         return self._execute_query(sql, (str(group_id), bring_threshold))
     
     def get_all_wishes(self) -> List[Dict[str, Any]]:
-        sql = "SELECT * FROM wishes"
+        sql = "SELECT * FROM idol_wishes"
         return self._execute_query(sql)
         
     def add_or_update_wish(self, group_id: str, qq: str, target: str, remaining_tries: int = 10) -> bool:
         """保存或更新用户的许愿状态到数据库"""
         sql = """
-        INSERT INTO wishes (group_id, qq, target, remaining_tries)
+        INSERT INTO idol_wishes (group_id, qq, target, remaining_tries)
         VALUES (%s, %s, %s, %s)
         ON DUPLICATE KEY UPDATE target = VALUES(target), remaining_tries = VALUES(remaining_tries)
         """
@@ -301,7 +301,7 @@ class Database:
 
     def remove_wish(self, group_id: str, qq: str) -> bool:
         """当许愿完成或次数用尽时，从数据库中删除"""
-        sql = "DELETE FROM wishes WHERE group_id = %s AND qq = %s"
+        sql = "DELETE FROM idol_wishes WHERE group_id = %s AND qq = %s"
         return self._execute_update(sql, (str(group_id), str(qq))) > 0
     
     def close(self):

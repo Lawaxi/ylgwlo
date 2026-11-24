@@ -7,7 +7,7 @@ class WifeRecord:
     """单个老婆记录"""
     user_id: int
     group_id: int
-    wife_id: int
+    wife_id: str
     wife_name: str
     sense: int  # 情愫值
     is_wish: bool  # 是否是许愿得到
@@ -53,13 +53,13 @@ class UserWifeReport:
         wife_dict: Dict[str, Dict[str, Any]] = {}
         
         for record in self.records:
-            wife_name = record.wife_name
-            if wife_name not in wife_dict:
-                wife_dict[wife_name] = {'count': 0, 'sense': 0}
-            wife_dict[wife_name]['count'] += 1
-            wife_dict[wife_name]['sense'] = max(wife_dict[wife_name]['sense'], record.sense)
+            key = str(record.wife_id)
+            if key not in wife_dict:
+                wife_dict[key] = {'name': record.wife_name, 'count': 0, 'sense': 0}
+            wife_dict[key]['count'] += 1
+            wife_dict[key]['sense'] = max(wife_dict[key]['sense'], record.sense)
         
-        wives = [Wife(name=k, sense=v['sense'], count=v['count']) 
+        wives = [Wife(name=v['name'], sense=v['sense'], count=v['count']) 
                 for k, v in wife_dict.items()]
         wives.sort(key=lambda x: (x.count, x.sense), reverse=True)
         return wives
@@ -69,13 +69,13 @@ class UserWifeReport:
         wife_dict: Dict[str, Dict[str, Any]] = {}
         
         for record in self.records:
-            wife_name = record.wife_name
-            if wife_name not in wife_dict:
-                wife_dict[wife_name] = {'count': 0, 'sense': 0}
-            wife_dict[wife_name]['count'] += 1
-            wife_dict[wife_name]['sense'] = max(wife_dict[wife_name]['sense'], record.sense)
+            key = str(record.wife_id)
+            if key not in wife_dict:
+                wife_dict[key] = {'name': record.wife_name, 'count': 0, 'sense': 0}
+            wife_dict[key]['count'] += 1
+            wife_dict[key]['sense'] = max(wife_dict[key]['sense'], record.sense)
         
-        wives = [Wife(name=k, sense=v['sense'], count=v['count']) 
+        wives = [Wife(name=v['name'], sense=v['sense'], count=v['count']) 
                 for k, v in wife_dict.items()]
         wives.sort(key=lambda x: (x.sense, x.count), reverse=True)
         return wives
@@ -105,12 +105,12 @@ class UserMaxSenseReport:
         wife_dict: Dict[str, Dict[str, Any]] = {}
         
         for record in self.records:
-            wife_name = record.wife_name
-            if wife_name not in wife_dict:
-                wife_dict[wife_name] = {'sense': 0}
-            wife_dict[wife_name]['sense'] = max(wife_dict[wife_name]['sense'], record.sense)
+            key = str(record.wife_id)
+            if key not in wife_dict:
+                wife_dict[key] = {'name': record.wife_name, 'sense': 0}
+            wife_dict[key]['sense'] = max(wife_dict[key]['sense'], record.sense)
         
-        wives = [Wife(name=k, sense=v['sense'], count=1) 
+        wives = [Wife(name=v['name'], sense=v['sense'], count=1) 
                 for k, v in wife_dict.items()]
         wives.sort(key=lambda x: x.sense, reverse=True)
         return wives
@@ -151,9 +151,9 @@ class Wish:
     def get_time_last(self) -> int:
         return self.remaining_tries
     
-    def match(self, wife_name: str) -> bool:
-        """检查是否许愿成功"""
-        return wife_name == self.target
+    def match(self, wife_id: str) -> bool:
+        """检查是否许愿成功（target 为对象 id）"""
+        return str(wife_id) == str(self.target)
     
     def reduce(self) -> int:
         """减少一次尝试，返回剩余次数"""

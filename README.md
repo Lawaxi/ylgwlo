@@ -98,9 +98,14 @@ anti_recall_qq: 123456,789012   （防撤回监控的QQ号，逗号分隔）
 
 自动创建以下表：
 - `users` - 用户信息
-- `logs` - 抽奖记录
-- `coin_log` - 币日志
-- `wish` - 许愿信息
+- `idol_lottery_records` - 抽奖记录（`wife_id` 为 `团体id+成员id` 或 solo 的 id，VARCHAR(100)）
+- `idol_wishes` - 许愿信息（`target` 为对象 id，VARCHAR(100)）
+
+## 📡 数据来源
+
+首次加载时从 `https://idol.schoid.cn/app-content/catalog.json` 获取偶像列表，并对每个团体访问 `/app-content/idols/{id}.json` 获取成员，合并保存到 `idol_schoid_json.json`（删除该文件后重启即可重新下载）。
+
+许愿时 `许愿 成员名` 即可；若有同名对象，请使用 `许愿 团名 成员名`。
 
 ## 📁 文件说明
 

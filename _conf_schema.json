@@ -34,11 +34,6 @@
     "description": "抽奖输出格式",
     "default": " 今日老婆：%s | 情愫：%d%% %s\n%s后可更换"
   },
-  "pocketIdMsg": {
-    "type": "string",
-    "description": "口袋ID提示",
-    "default": "口袋ID: %s"
-  },
   "useChanceMsg": {
     "type": "string",
     "description": "使用特殊次数提示",
@@ -103,6 +98,11 @@
     "type": "string",
     "description": "许愿对象不存在提示",
     "default": "许愿对象不存在"
+  },
+  "ambiguousMsg": {
+    "type": "string",
+    "description": "许愿对象同名提示",
+    "default": "有多个同名对象，请用“团名 成员名”许愿：%s"
   },
   "rankEmptyMsg": {
     "type": "string",
