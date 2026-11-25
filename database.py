@@ -104,6 +104,7 @@ class Database:
             group_id VARCHAR(64) NOT NULL,
             qq VARCHAR(64) NOT NULL,
             coins INT DEFAULT 0,
+            city_range VARCHAR(255) NOT NULL DEFAULT '',
             UNIQUE KEY group_qq (group_id, qq)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """
@@ -134,6 +135,11 @@ class Database:
         """
 
         self._execute_update(user_table)
+        # 兼容已存在的 users 表：补充 city_range 列
+        if not self._execute_query("SHOW COLUMNS FROM users LIKE 'city_range'"):
+            self._execute_update(
+                "ALTER TABLE users ADD COLUMN city_range VARCHAR(255) NOT NULL DEFAULT ''"
+            )
         self._execute_update(record_table)
         self._execute_update(wish_table)
         print("【成功】所有数据库表结构检查/初始化顺利完成！")
@@ -155,6 +161,18 @@ class Database:
             return int(res[0]['id'])
             
         return 0
+
+    def get_city_range(self, internal_user_id: int) -> str:
+        """获取用户设置的抽取城市范围，未设置返回空字符串"""
+        res = self._execute_query(
+            "SELECT city_range FROM users WHERE id = %s", (internal_user_id,)
+        )
+        return (res[0].get('city_range') or "") if res else ""
+
+    def set_city_range(self, internal_user_id: int, city_range: str) -> bool:
+        return self._execute_update(
+            "UPDATE users SET city_range = %s WHERE id = %s", (city_range, internal_user_id)
+        ) >= 0
 
     def add_coins(self, internal_user_id: int, amount: int, reason_type: int = 0, desc: str = "") -> bool:
         """为用户增减积分"""

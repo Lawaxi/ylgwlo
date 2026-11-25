@@ -19,6 +19,11 @@
     "description": "许愿指令",
     "default": "许愿"
   },
+  "set": {
+    "type": "string",
+    "description": "设置抽取城市范围指令（例：设置 北京上海广州，留空参数则取消限制）",
+    "default": "设置"
+  },
   "rank": {
     "type": "string",
     "description": "排名查询指令",
@@ -103,6 +108,31 @@
     "type": "string",
     "description": "许愿对象同名提示",
     "default": "有多个同名对象，请用“团名 成员名”许愿：%s"
+  },
+  "cityNotInRange": {
+    "type": "string",
+    "description": "许愿对象不在抽取范围提示",
+    "default": "该偶像不在您设置的抽取范围内，无法许愿"
+  },
+  "cityRangeEmptyMsg": {
+    "type": "string",
+    "description": "抽取范围内无偶像提示",
+    "default": "您设置的范围内没有偶像，请重新设置"
+  },
+  "citySetMsg": {
+    "type": "string",
+    "description": "设置抽取范围成功提示",
+    "default": "抽取范围已设置为：%s"
+  },
+  "cityClearMsg": {
+    "type": "string",
+    "description": "取消抽取范围提示",
+    "default": "已取消抽取范围限制"
+  },
+  "cityNoStarMsg": {
+    "type": "string",
+    "description": "设置范围内无偶像提示",
+    "default": "该范围内没有偶像，设置未生效"
   },
   "rankEmptyMsg": {
     "type": "string",

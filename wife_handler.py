@@ -54,6 +54,24 @@ class WifeHandler:
         try:
             internal_user_id = self.db.get_user_id_by_numbers(group_id, user_id)
             
+            star_data = self.config.get_star_data()
+            if not star_data:
+                yield event.chain_result([
+                    Comp.At(qq=user_id),
+                    Comp.Plain(f"\n{self._get_msg('starDataNotLoadedMsg', '星数据未加载')}")
+                ])
+                return
+
+            # 按用户设置的城市范围筛选（等价于“抽到范围外就重抽”，但范围内无人时不会死循环）
+            city_range = self.db.get_city_range(internal_user_id)
+            candidates = [s for s in star_data if self.config.in_city_range(s, city_range)]
+            if not candidates:
+                yield event.chain_result([
+                    Comp.At(qq=user_id),
+                    Comp.Plain(f"\n{self._get_msg('cityRangeEmptyMsg', '您设置的范围内没有偶像，请重新设置')}")
+                ])
+                return
+
             chance = Chance.get_user_chance(internal_user_id)
             first = False
             use_chance = False
@@ -85,15 +103,7 @@ class WifeHandler:
                 
                 self.last_time[internal_user_id] = current_time - 2 * 3600
             
-            star_data = self.config.get_star_data()
-            if not star_data:
-                yield event.chain_result([
-                    Comp.At(qq=user_id),
-                    Comp.Plain(f"\n{self._get_msg('starDataNotLoadedMsg', '星数据未加载')}")
-                ])
-                return
-            
-            wife_obj = random.choice(star_data)
+            wife_obj = random.choice(candidates)
             wife_id = str(wife_obj.get("id", ""))
             wife_name = self.config.get_display_name(wife_obj) or "未知"
             
@@ -181,6 +191,10 @@ class WifeHandler:
                         logger.info(f"【图片下载提示】状态码异常: {resp.status_code}，本次不插入图片")
                 except Exception as img_err:
                     logger.info(f"【图片下载失败】: {img_err}，已自动跳过图片展示")
+
+            city = wife_obj.get("city", "")
+            if city:
+                msg_parts.append(Comp.Plain(f"\n城市：{city}"))
 
             msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time[internal_user_id])}"))
             
@@ -294,6 +308,13 @@ class WifeHandler:
             if not matches:
                 return f"\n{self._get_msg('notFound', '许愿对象不存在')}"
 
+            city_range = self.db.get_city_range(internal_user_id)
+            if city_range:
+                in_range = [m for m in matches if self.config.in_city_range(m, city_range)]
+                if not in_range:
+                    return f"\n{self._get_msg('cityNotInRange', '该偶像不在您设置的抽取范围内，无法许愿')}"
+                matches = in_range
+
             if len(matches) > 1:
                 names = "、".join(self.config.get_display_name(m) for m in matches[:5])
                 return "\n" + self._get_msg(
@@ -318,6 +339,20 @@ class WifeHandler:
         except Exception as e:
             return f"\n{self._get_msg('errorMsg', '系统错误，请稍后再试')}"
     
+    def set_city(self, user_id: int, group_id: int, city_range: str) -> str:
+        try:
+            internal_user_id = self.db.get_user_id_by_numbers(group_id, user_id)
+            city_range = city_range.strip()
+            if not city_range:
+                self.db.set_city_range(internal_user_id, "")
+                return f"\n{self._get_msg('cityClearMsg', '已取消抽取范围限制')}"
+            if not self.config.has_star_in_range(city_range):
+                return f"\n{self._get_msg('cityNoStarMsg', '该范围内没有偶像，设置未生效')}"
+            self.db.set_city_range(internal_user_id, city_range)
+            return f"\n{self._get_msg('citySetMsg', '抽取范围已设置为：%s', city_range)}"
+        except Exception:
+            return f"\n{self._get_msg('errorMsg', '系统错误，请稍后再试')}"
+
     def rank(self, user_id: int, group_id: int) -> str:
         try:
             internal_user_id = self.db.get_user_id_by_numbers(group_id, user_id)

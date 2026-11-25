@@ -85,6 +85,16 @@ class WifeLotteryPlugin(Star):
                 ])
                 return
 
+            for cmd in self.config.get_set_commands():
+                if text.startswith(cmd):
+                    city_range = text[len(cmd):].strip()
+                    result = await asyncio.to_thread(self.handler.set_city, user_id, group_id, city_range)
+                    yield event.chain_result([
+                        Comp.At(qq=user_id),
+                        Comp.Plain(result)
+                    ])
+                    return
+
             for cmd in self.config.get_wish_commands():
                 if text.startswith(cmd):
                     try:
