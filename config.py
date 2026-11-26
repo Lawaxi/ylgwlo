@@ -87,11 +87,9 @@ class Config:
         return any(self.in_city_range(s, city_range) for s in self.star_data)
 
     def find_stars_by_name(self, text: str) -> List[Dict[str, Any]]:
-        """按名字查找许愿对象。
-        优先匹配带团名的写法（"团名 成员名" / "团名成员名" / "成员名（团名）"），
-        没有再按成员名 sn 匹配（可能返回多个同名对象）。
-        """
         text = text.strip()
+        if not text:
+            return []
         qualified = []
         for s in self.star_data:
             gn, sn = s.get("gn", ""), s.get("sn", "")
@@ -101,7 +99,10 @@ class Config:
                 qualified.append(s)
         if qualified:
             return qualified
-        return [s for s in self.star_data if s.get("sn") == text]
+        exact = [s for s in self.star_data if s.get("sn") == text]
+        if exact:
+            return exact
+        return [s for s in self.star_data if text in (s.get("sn") or "")]
 
     # ---------- 数据加载 / 下载 ----------
 

@@ -62,7 +62,6 @@ class WifeHandler:
                 ])
                 return
 
-            # 按用户设置的城市范围筛选（等价于“抽到范围外就重抽”，但范围内无人时不会死循环）
             city_range = self.db.get_city_range(internal_user_id)
             candidates = [s for s in star_data if self.config.in_city_range(s, city_range)]
             if not candidates:
@@ -103,7 +102,24 @@ class WifeHandler:
                 
                 self.last_time[internal_user_id] = current_time - 2 * 3600
             
-            wife_obj = random.choice(candidates)
+            wife_obj = None
+            if Wish.contains(internal_user_id):
+                wish = Wish.get(internal_user_id)
+                target_star = self.config.get_star_by_id(wish.get_target())
+                if target_star:
+                    if target_star.get("type") == 0:
+                        group_chance = 0.5 if wish.get_time_last() <= 1 else 0.06
+                        if random.random() < group_chance:
+                            same_group = [
+                                st for st in candidates
+                                if st.get("type") == 0 and st.get("gn") == target_star.get("gn")
+                            ]
+                            if same_group:
+                                wife_obj = random.choice(same_group)
+                    elif random.random() < 0.06:
+                        wife_obj = target_star
+            if wife_obj is None:
+                wife_obj = random.choice(candidates)
             wife_id = str(wife_obj.get("id", ""))
             wife_name = self.config.get_display_name(wife_obj) or "未知"
             
