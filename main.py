@@ -8,6 +8,7 @@ from .wife_handler import WifeHandler
 from .config import Config
 from .database import Database
 from .schedule_task import WifeLotterySchedule
+from .web_server import WebServer, WEB_GROUP_ID
 
 
 class WifeLotteryPlugin(Star):
@@ -37,14 +38,32 @@ class WifeLotteryPlugin(Star):
         self.db = Database(db_config)
         self.handler = WifeHandler(self.config, self.db, self.cfg)
         
+        self.web = WebServer(self.config, self.db, self.cfg)
+        self.web.members.loop = asyncio.get_running_loop()
+        self.web.members.bot_getter = self._get_platform_bot
+        self.web.start()
+
         self.schedule = WifeLotterySchedule(self.handler)
         asyncio.create_task(self.schedule.start())
 
         logger.info("YLG48 Wife Lottery 插件已加载")
 
+    def _get_platform_bot(self):
+        """没有收到过群消息时，尝试直接从 aiocqhttp 平台适配器取 bot 客户端"""
+        platform = self.context.get_platform(filter.PlatformAdapterType.AIOCQHTTP)
+        return platform.get_client() if platform else None
+
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
     async def on_message(self, event: AstrMessageEvent):
         group_id = str(getattr(event.message_obj, "group_id", ""))
+
+        # 网站需要通过 bot 获取群成员昵称
+        try:
+            self.web.members.set_bot(getattr(event, "bot", None), asyncio.get_running_loop())
+            if group_id == WEB_GROUP_ID:
+                self.web.members.note_sender(str(event.get_sender_id()), event.get_sender_name())
+        except Exception:
+            pass
 
         if self.target_groups and group_id not in self.target_groups:
             return
@@ -174,3 +193,6 @@ class WifeLotteryPlugin(Star):
                         
         except Exception as e:
             logger.error(f"防撤回处理错误: {e}", exc_info=True)
+
+    async def terminate(self):
+        await asyncio.to_thread(self.web.stop)

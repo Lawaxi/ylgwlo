@@ -202,6 +202,18 @@ class Database:
         """
         return self._execute_query(sql, (str(group_id), bring_threshold))
     
+    def get_member_leaderboard(self, group_id: str, wife_id: str) -> List[Dict[str, Any]]:
+        """某个成员在指定群的情愫排行榜：每个用户取最高情愫，附带抽到次数"""
+        sql = """
+        SELECT u.qq, MAX(r.sense) AS max_sense, COUNT(*) AS cnt
+        FROM idol_lottery_records r
+        JOIN users u ON r.user_id = u.id
+        WHERE r.group_id = %s AND r.wife_id = %s
+        GROUP BY u.id, u.qq
+        ORDER BY max_sense DESC, cnt DESC, MIN(r.timestamp) ASC
+        """
+        return self._execute_query(sql, (str(group_id), str(wife_id)))
+
     def append_lottery_record(
         self,
         group_id: str,

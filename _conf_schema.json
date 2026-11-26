@@ -169,6 +169,21 @@
     "description": "带走老婆的最低情愫值",
     "default": 80
   },
+  "web_enable": {
+    "type": "bool",
+    "description": "是否启动偶像网站",
+    "default": false
+  },
+  "web_host": {
+    "type": "string",
+    "description": "网站监听地址",
+    "default": "0.0.0.0"
+  },
+  "web_port": {
+    "type": "int",
+    "description": "网站端口",
+    "default": 5051
+  },
   "anti_recall_qq": {
     "type": "string",
     "description": "防撤回监控的QQ号（逗号分隔）",
