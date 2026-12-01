@@ -24,6 +24,9 @@ class Config:
     def get_rank_commands(self):
         return [cmd.strip() for cmd in self.cfg.get("rank", "").split(",")]
 
+    def get_redeem_commands(self):
+        return [cmd.strip() for cmd in str(self.cfg.get("redeem", "兑换")).split(",") if cmd.strip()]
+
     def get_star_data(self):
         return self.star_data
     

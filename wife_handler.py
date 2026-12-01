@@ -63,7 +63,8 @@ class WifeHandler:
         try:
             internal_user_id = self.db.get_user_id_by_numbers(group_id, user_id)
             
-            chance = Chance.get_user_chance(internal_user_id)
+            # 抽奖次数（users.entries）：免费次数冷却中时，优先直接使用
+            chance = self.db.get_entries(internal_user_id)
             first = False
             use_chance = False
             
@@ -74,7 +75,7 @@ class WifeHandler:
                 two_hours = 2 * 3600
                 
                 if time_between < two_hours:
-                    if chance > 0 and Chance.reduce(internal_user_id) != -1:
+                    if chance > 0 and self.db.consume_entry(internal_user_id):
                         chance -= 1
                         use_chance = True
                     else:
@@ -300,6 +301,7 @@ class WifeHandler:
                     timestamp=r.get("timestamp", 0)
                 )
                 for r in max_sense_records
+                if not r.get("redeemed")
             ]
             
             max_sense_report = UserMaxSenseReport(sense_records)

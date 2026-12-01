@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>兑换</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
+    --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 16px 14px calc(88px + env(safe-area-inset-bottom));
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  .top {
+    background: var(--card); border-radius: 12px; padding: 14px 16px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+  }
+  .uid { font-weight: 600; }
+  .uid small { color: var(--muted); font-weight: 400; margin-right: 4px; }
+  .stat { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 17px; }
+  .stat img { width: 26px; height: 26px; }
+  .spacer { flex: 1; }
+  button {
+    font: inherit; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer;
+    background: var(--accent); color: #fff;
+  }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .exch { display: inline-flex; align-items: center; gap: 6px; }
+  .exch img { width: 18px; height: 18px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 2px 10px; }
+  .bar h2 { margin: 0; font-size: 16px; flex: 1; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .c {
+    position: relative; background: var(--card); border: 2px solid var(--gray); border-radius: 8px;
+    overflow: hidden; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .c.hi { border-color: var(--orange); }
+  .c .ph { aspect-ratio: 3 / 4; background: var(--line); }
+  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .c .meta { padding: 5px 6px 6px; text-align: center; }
+  .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c .s { font-size: 12px; color: var(--muted); }
+  .c.hi .s { color: var(--orange); font-weight: 600; }
+  .c.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .c.sel::after {
+    content: "✓"; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-size: 14px; line-height: 22px; text-align: center;
+  }
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+  .dock {
+    position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); display: none;
+  }
+  .dock.on { display: block; }
+  .dock .in { max-width: 860px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+  .dock .t { flex: 1; }
+  .dock .t b { color: var(--orange); font-size: 17px; }
+  .toast {
+    position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
+    padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9;
+  }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="uid"><small>UID</small><span id="uid">-</span></div>
+    <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
+    <div class="stat" title="抽奖次数"><img src="../static/fate.webp" alt="抽奖次数"><span id="entries">-</span></div>
+    <div class="spacer"></div>
+    <button id="exch" class="exch" disabled>
+      兑换 1 次抽奖 <img src="../static/primogem.webp" alt=""><span id="cost">20</span>
+    </button>
+  </div>
+
+  <div class="bar">
+    <h2>我的卡牌 <span id="count" style="color:var(--muted);font-weight:400"></span></h2>
+    <button id="selLow" class="ghost" disabled>一键选中未带走</button>
+    <button id="clear" class="ghost" disabled>取消选择</button>
+  </div>
+  <div id="grid" class="grid"></div>
+  <div id="empty" class="empty" hidden>还没有卡牌，去群里抽几个老婆吧~</div>
+</div>
+
+<div id="dock" class="dock">
+  <div class="in">
+    <div class="t">已选 <span id="k">0</span> 张，将获得 <b id="gain">0.0</b> 金币</div>
+    <button id="redeem">兑换金币</button>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  var token = location.pathname.split('/').filter(Boolean).pop();
+  var DEFAULT_AVATAR = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#d9dce3"/>' +
+    '<circle cx="150" cy="150" r="58" fill="#aeb4c1"/><path d="M40 400c0-82 49-132 110-132s110 50 110 132z" fill="#aeb4c1"/></svg>');
+  var $ = function (id) { return document.getElementById(id); };
+  var state = null, selected = new Set(), busy = false, toastTimer = null;
+
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2200);
+  }
+  function call(path, body) {
+    var opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    return fetch('../api/' + token + '/' + path, opt).then(function (r) { return r.json(); });
+  }
+  function sortedCards() {
+    return state.cards.slice().sort(function (a, b) {
+      return b.sense - a.sense || a.name.localeCompare(b.name, 'zh-Hans-CN');
+    });
+  }
+  function gainOf() {
+    var total = 0;
+    state.cards.forEach(function (c) { if (selected.has(c.id)) total += c.sense; });
+    return (total / 10).toFixed(1);
+  }
+
+  function render() {
+    $('uid').textContent = state.uid;
+    $('coins').textContent = state.coins;
+    $('entries').textContent = state.entries;
+    $('cost').textContent = state.entry_cost;
+    $('exch').disabled = busy || parseFloat(state.coins) < state.entry_cost;
+
+    // 清理已不存在的选中项
+    var ids = new Set(state.cards.map(function (c) { return c.id; }));
+    selected.forEach(function (id) { if (!ids.has(id)) selected.delete(id); });
+
+    var cards = sortedCards(), grid = $('grid');
+    grid.textContent = '';
+    cards.forEach(function (c) {
+      var d = document.createElement('div');
+      d.className = 'c' + (c.sense >= state.threshold ? ' hi' : '') + (selected.has(c.id) ? ' sel' : '');
+      var ph = document.createElement('div'); ph.className = 'ph';
+      var img = document.createElement('img');
+      img.alt = ''; img.loading = 'lazy'; img.src = '../img/' + encodeURIComponent(c.wife_id);
+      img.onerror = function () { img.onerror = null; img.src = DEFAULT_AVATAR; };
+      ph.appendChild(img);
+      var meta = document.createElement('div'); meta.className = 'meta';
+      var n = document.createElement('div'); n.className = 'n'; n.textContent = c.name;
+      var s = document.createElement('div'); s.className = 's'; s.textContent = '情愫 ' + c.sense + '%';
+      meta.appendChild(n); meta.appendChild(s);
+      d.appendChild(ph); d.appendChild(meta);
+      d.onclick = function () {
+        if (selected.has(c.id)) selected.delete(c.id); else selected.add(c.id);
+        render();
+      };
+      grid.appendChild(d);
+    });
+
+    $('count').textContent = cards.length ? '(' + cards.length + ')' : '';
+    $('empty').hidden = cards.length > 0;
+    var low = state.cards.filter(function (c) { return c.sense < state.threshold; }).length;
+    $('selLow').disabled = low === 0;
+    $('selLow').textContent = '一键选中未带走' + (low ? '（' + low + '）' : '');
+    $('clear').disabled = selected.size === 0;
+    $('k').textContent = selected.size;
+    $('gain').textContent = gainOf();
+    $('dock').classList.toggle('on', selected.size > 0);
+    $('redeem').disabled = busy || selected.size === 0;
+  }
+
+  function apply(data) { if (data && data.ok) { state = data; } render(); }
+
+  $('exch').onclick = function () {
+    if (busy) return; busy = true; render();
+    call('entry', {}).then(function (d) {
+      busy = false;
+      if (d.ok) { apply(d); toast('兑换成功，抽奖次数 +1'); } else { render(); toast(d.error || '兑换失败'); }
+    }).catch(function () { busy = false; render(); toast('网络错误'); });
+  };
+  $('selLow').onclick = function () {
+    state.cards.forEach(function (c) { if (c.sense < state.threshold) selected.add(c.id); });
+    render();
+  };
+  $('clear').onclick = function () { selected.clear(); render(); };
+  $('redeem').onclick = function () {
+    if (busy || !selected.size) return;
+    if (!confirm('确认兑换选中的 ' + selected.size + ' 张卡牌，获得 ' + gainOf() + ' 金币？兑换后卡牌将不再显示。')) return;
+    busy = true; render();
+    call('redeem', { ids: Array.from(selected) }).then(function (d) {
+      busy = false;
+      if (d.ok) { selected.clear(); apply(d); toast('兑换成功，获得 ' + d.gained + ' 金币'); }
+      else { render(); toast(d.error || '兑换失败'); load(); }
+    }).catch(function () { busy = false; render(); toast('网络错误'); });
+  };
+
+  function load() {
+    call('state').then(function (d) {
+      if (!d.ok) { document.body.textContent = d.error || '加载失败'; document.body.style.textAlign = 'center'; document.body.style.paddingTop = '60px'; return; }
+      state = d; render();
+    }).catch(function () { toast('网络错误'); });
+  }
+  load();
+})();
+</script>
+</body>
+</html>

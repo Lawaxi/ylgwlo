@@ -24,6 +24,11 @@
     "description": "排名查询指令",
     "default": "排名"
   },
+  "redeem": {
+    "type": "string",
+    "description": "兑换页面指令（私聊机器人发送，获取兑换链接）",
+    "default": "兑换"
+  },
   "firstCoinMsg": {
     "type": "string",
     "description": "每日第一提示",
@@ -148,6 +153,51 @@
     "type": "string",
     "description": "每日重置所用时区（IANA 名称，如 Asia/Shanghai；留空则使用服务器本地时区）",
     "default": "Asia/Shanghai"
+  },
+  "web_enable": {
+    "type": "bool",
+    "description": "是否开启兑换 WebUI",
+    "default": true
+  },
+  "web_host": {
+    "type": "string",
+    "description": "WebUI 监听地址",
+    "default": "0.0.0.0"
+  },
+  "web_port": {
+    "type": "int",
+    "description": "WebUI 监听端口",
+    "default": 5052
+  },
+  "web_root": {
+    "type": "string",
+    "description": "WebUI 对外访问地址（发给用户的链接开头），如 http://1.2.3.4:5052 或 https://example.com/ylg；留空则为 http://localhost:端口",
+    "default": ""
+  },
+  "entry_cost": {
+    "type": "int",
+    "description": "兑换 1 次抽奖次数所需金币",
+    "default": 20
+  },
+  "noAccountMsg": {
+    "type": "string",
+    "description": "私聊兑换时无账号提示",
+    "default": "无账号"
+  },
+  "redeemChooseMsg": {
+    "type": "text",
+    "description": "私聊兑换时多账号选择提示（%d 为账号数，%s 为选项列表）",
+    "default": "检测到你有 %d 个账号，请回复序号选择：\n%s"
+  },
+  "redeemChooseInvalidMsg": {
+    "type": "string",
+    "description": "选择序号无效提示（%d 为账号数）",
+    "default": "序号无效，请回复 1-%d"
+  },
+  "redeemLinkMsg": {
+    "type": "text",
+    "description": "兑换链接消息（%s 为链接）",
+    "default": "兑换链接：%s"
   },
   "anti_recall_qq": {
     "type": "string",

@@ -71,6 +71,19 @@ reset_timezone: Asia/Shanghai    （重置所用时区，留空则用服务器�
 - `errorMsg` - 错误提示
 - 等等...（详见 _conf_schema.json）
 
+## 🪙 抽奖次数与兑换 WebUI
+
+- 金币支持一位小数；`users.entries` 为抽奖次数。免费次数冷却中时，若有抽奖次数则直接消耗 1 次抽奖。
+- 私聊机器人发送 `兑换`（配置项 `redeem`）获取带 token 的兑换链接：
+  - 从群里发起的临时私聊：直接使用该群账号；没有账号回复「无账号」
+  - 直接私聊：按 QQ 号查找账号，只有 1 个直接发链接，多个则回复序号选择
+- 页面显示 UID、金币、抽奖次数；可用 20 金币（`entry_cost`）兑换 1 次抽奖次数；
+  下方为卡牌（每条抽奖记录一张），情愫 ≥ `bring_threshold` 为橙色外框，否则灰色；
+  可多选兑换金币（每张 情愫/10 金币），兑换后卡牌标记为已兑换（`lottery_records.redeemed`），不再在 WebUI 与「我的老婆」中显示。
+- token 仅存于内存，机器人不重启则一直有效。
+- 配置：`web_enable`（默认开启）、`web_host`（0.0.0.0）、`web_port`（5052）、`web_root`（链接前缀，如 `http://1.2.3.4:5052`）。
+- 数据库升级自动完成：`users.coins` 改为 DECIMAL(12,1)，新增 `users.entries`、`lottery_records.redeemed`。
+
 ## 💎 功能说明
 
 ### 情愫值系统

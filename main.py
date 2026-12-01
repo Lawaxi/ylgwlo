@@ -8,6 +8,7 @@ from .wife_handler import WifeHandler
 from .config import Config
 from .database import Database
 from .schedule_task import WifeLotterySchedule, parse_hhmm, get_tz
+from .webui import WebUI, LoginFlow
 
 
 class WifeLotteryPlugin(Star):
@@ -42,6 +43,24 @@ class WifeLotteryPlugin(Star):
         self.schedule = WifeLotterySchedule(self.handler, reset_time, tz)
         # 保存任务引用，避免被垃圾回收，并在插件卸载时取消
         self._schedule_task = asyncio.create_task(self.schedule.start())
+
+        self.webui = None
+        self.login = None
+        if self.cfg.get("web_enable", True):
+            self.webui = WebUI(
+                self.db,
+                host=str(self.cfg.get("web_host", "0.0.0.0") or "0.0.0.0"),
+                port=int(self.cfg.get("web_port", 5052) or 5052),
+                root=str(self.cfg.get("web_root", "") or ""),
+                entry_cost=int(self.cfg.get("entry_cost", 20) or 20),
+                threshold=int(self.cfg.get("bring_threshold", 80)),
+            )
+            if self.webui.start():
+                self.login = LoginFlow(self.db, self.webui)
+            else:
+                self.webui = None
+            if self.webui and not str(self.cfg.get("web_root", "") or "").strip():
+                logger.warning("【兑换WebUI】未配置 web_root，发送的链接将以 http://localhost:端口 开头，外部无法访问")
 
         logger.info(f"YLG48 Wife Lottery 插件已加载，每日重置时间 {reset_time.strftime('%H:%M')}")
 
@@ -168,8 +187,81 @@ class WifeLotteryPlugin(Star):
         except Exception as e:
             logger.error(f"防撤回处理错误: {e}", exc_info=True)
 
+    # ---------------- 私聊「兑换」 ----------------
+
+    @staticmethod
+    def _private_source_group(event: AstrMessageEvent) -> str:
+        """从群里发起的私聊（临时会话）带有来源群号，否则返回空串"""
+        raw = getattr(event.message_obj, "raw_message", None)
+        gid = ""
+        if isinstance(raw, dict):
+            sender = raw.get("sender")
+            gid = raw.get("group_id") or (sender.get("group_id") if isinstance(sender, dict) else "") or ""
+        if not gid:
+            gid = getattr(event.message_obj, "group_id", "") or ""
+        return str(gid).strip() if gid else ""
+
+    async def _group_label(self, event: AstrMessageEvent, group_id: str) -> str:
+        try:
+            info = await event.bot.get_group_info(group_id=int(group_id))
+            name = info.get("group_name")
+            if name:
+                return f"{name}（{group_id}）"
+        except Exception:
+            pass
+        return f"群 {group_id}"
+
+    @filter.event_message_type(filter.EventMessageType.ALL)
+    async def on_private_redeem(self, event: AstrMessageEvent):
+        if not self.login:
+            return
+        try:
+            raw = getattr(event.message_obj, "raw_message", None)
+            msg_type = raw.get("message_type") if isinstance(raw, dict) else None
+            if msg_type == "group" or (msg_type is None and event.get_group_id()):
+                return  # 群聊消息不处理
+
+            text = (event.message_str or "").strip()
+            if not text:
+                return
+            qq = str(event.get_sender_id())
+
+            if text in self.config.get_redeem_commands():
+                kind, payload = await asyncio.to_thread(
+                    self.login.start, qq, self._private_source_group(event)
+                )
+            else:
+                res = await asyncio.to_thread(self.login.choose, qq, text)
+                if res is None:
+                    return
+                kind, payload = res
+
+            event.stop_event()
+            if kind == "none":
+                yield event.plain_result(self.cfg.get("noAccountMsg", "无账号"))
+            elif kind == "link":
+                yield event.plain_result(self.cfg.get("redeemLinkMsg", "兑换链接：%s") % payload)
+            elif kind == "invalid":
+                yield event.plain_result(self.cfg.get("redeemChooseInvalidMsg", "序号无效，请回复 1-%d") % payload)
+            elif kind == "choose":
+                lines = []
+                for i, acc in enumerate(payload, 1):
+                    lines.append(f"{i}、{await self._group_label(event, acc['group_id'])}")
+                yield event.plain_result(
+                    self.cfg.get("redeemChooseMsg", "检测到你有 %d 个账号，请回复序号选择：\n%s")
+                    % (len(payload), "\n".join(lines))
+                )
+        except Exception as e:
+            logger.error(f"私聊兑换处理错误: {e}", exc_info=True)
+            yield event.plain_result(self.cfg.get("errorMsg", "系统错误，请稍后再试"))
+
     async def terminate(self):
-        """插件卸载/重载时停止定时任务，避免旧调度器残留"""
+        """插件卸载/重载时停止定时任务与 WebUI，避免旧实例残留"""
+        try:
+            if self.webui:
+                self.webui.stop()
+        except Exception as e:
+            logger.error(f"停止 WebUI 失败: {e}", exc_info=True)
         try:
             self.schedule.stop()
             task = getattr(self, "_schedule_task", None)
