@@ -154,6 +154,16 @@
     "description": "每日重置所用时区（IANA 名称，如 Asia/Shanghai；留空则使用服务器本地时区）",
     "default": "Asia/Shanghai"
   },
+  "up_rate": {
+    "type": "float",
+    "description": "每日 UP 成员的抽中概率（百分数，默认 6 即 6%，其余按全部成员随机）",
+    "default": 6.0
+  },
+  "upAnnounceMsg": {
+    "type": "text",
+    "description": "每日重置时发到各群的 UP 公布消息（%s=UP成员，%g%%=抽中概率，概率可省略）",
+    "default": "冷却已重置！今日UP成员：%s（UP表示今日所有抽奖中，都有 %g%% 概率抽中）"
+  },
   "web_enable": {
     "type": "bool",
     "description": "是否开启兑换 WebUI",

@@ -23,6 +23,9 @@ class WifeLotteryPlugin(Star):
         raw_anti_recall = str(config.get("anti_recall_qq", "")).strip()
         self.anti_recall_qqs = [q.strip() for q in raw_anti_recall.split(",") if q.strip()] if raw_anti_recall else []
 
+        self._platform_id = None  # 从收到的消息里记下，用于主动发群消息
+        self._bot = None
+
         self.msg_cache = {}
         self.msg_id_order = deque(maxlen=10)
 
@@ -40,7 +43,7 @@ class WifeLotteryPlugin(Star):
         
         reset_time = parse_hhmm(self.cfg.get("reset_time", "08:00"))
         tz = get_tz(str(self.cfg.get("reset_timezone", "Asia/Shanghai")).strip())
-        self.schedule = WifeLotterySchedule(self.handler, reset_time, tz)
+        self.schedule = WifeLotterySchedule(self.handler, reset_time, tz, on_reset=self._announce_up)
         # 保存任务引用，避免被垃圾回收，并在插件卸载时取消
         self._schedule_task = asyncio.create_task(self.schedule.start())
 
@@ -66,6 +69,7 @@ class WifeLotteryPlugin(Star):
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
     async def on_message(self, event: AstrMessageEvent):
+        self._remember_session(event)
         group_id = str(getattr(event.message_obj, "group_id", ""))
 
         if self.target_groups and group_id not in self.target_groups:
@@ -186,6 +190,63 @@ class WifeLotteryPlugin(Star):
                         
         except Exception as e:
             logger.error(f"防撤回处理错误: {e}", exc_info=True)
+
+    # ---------------- 每日 UP 公布（主动发群消息） ----------------
+
+    def _remember_session(self, event: AstrMessageEvent):
+        try:
+            umo = str(getattr(event, "unified_msg_origin", "") or "")
+            if umo and ":" in umo:
+                self._platform_id = umo.split(":", 1)[0]
+            bot = getattr(event, "bot", None)
+            if bot is not None:
+                self._bot = bot
+        except Exception:
+            pass
+
+    def _resolve_platform_id(self):
+        if self._platform_id:
+            return self._platform_id
+        try:
+            insts = list(getattr(self.context.platform_manager, "platform_insts", None) or [])
+            for inst in insts:
+                meta = inst.meta()
+                if getattr(meta, "name", "") == "aiocqhttp":
+                    return meta.id
+            if insts:
+                return insts[0].meta().id
+        except Exception as e:
+            logger.warning(f"获取平台信息失败: {e}")
+        return None
+
+    async def _send_group_text(self, group_id: str, text: str) -> bool:
+        pid = self._resolve_platform_id()
+        if pid:
+            try:
+                from astrbot.api.event import MessageChain
+                umo = f"{pid}:GroupMessage:{group_id}"
+                if await self.context.send_message(umo, MessageChain().message(text)) is not False:
+                    return True
+            except Exception as e:
+                logger.error(f"向群 {group_id} 发送消息失败（send_message）: {e}", exc_info=True)
+        if self._bot is not None:  # 退路：直接调用 OneBot 接口
+            try:
+                await self._bot.send_group_msg(group_id=int(group_id), message=text)
+                return True
+            except Exception as e:
+                logger.error(f"向群 {group_id} 发送消息失败（send_group_msg）: {e}", exc_info=True)
+        return False
+
+    async def _announce_up(self, ups: dict):
+        """每日重置后，向每个群公布各自的 UP 成员"""
+        if not ups:
+            logger.warning("【UP成员】没有可公布的内容（星数据未加载或没有群）")
+            return
+        for group_id, star in ups.items():
+            text = self.handler.up_announce_text(star)
+            ok = await self._send_group_text(group_id, text)
+            logger.info(f"【UP成员】群 {group_id}：{star.get('s')} {'已公布' if ok else '公布失败'}")
+            await asyncio.sleep(1)  # 间隔发送，避免风控
 
     # ---------------- 私聊「兑换」 ----------------
 

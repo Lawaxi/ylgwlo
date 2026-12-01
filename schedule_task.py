@@ -140,8 +140,10 @@ class ScheduleTask:
 class WifeLotterySchedule:
     """老婆抽奖的定时任务管理"""
     
-    def __init__(self, handler, reset_time: time = time(8, 0), tz: Optional[tzinfo] = None):
+    def __init__(self, handler, reset_time: time = time(8, 0), tz: Optional[tzinfo] = None,
+                 on_reset: Optional[Callable] = None):
         self.handler = handler
+        self.on_reset = on_reset  # async 回调，参数为 {group_id: UP成员}
         self.reset_time = reset_time
         self.scheduler = ScheduleTask(tz)
         self._setup_tasks()
@@ -162,12 +164,18 @@ class WifeLotterySchedule:
         )
     
     async def _reset_daily(self):
-        """重置每日数据"""
+        """重置每日数据，并公布今日 UP 成员"""
         try:
-            self.handler.reset_daily()
-            logger.info(f"每日重置完成（重置时间 {self.reset_time.strftime('%H:%M')}）：已清除每日第一标记与特殊抽奖次数")
+            ups = await asyncio.to_thread(self.handler.reset_daily)
+            logger.info(f"每日重置完成（重置时间 {self.reset_time.strftime('%H:%M')}）：已清除每日第一标记、重置冷却并刷新 UP 成员")
         except Exception as e:
             logger.error(f"Error in daily reset: {e}", exc_info=True)
+            return
+        if self.on_reset:
+            try:
+                await self.on_reset(ups)
+            except Exception as e:
+                logger.error(f"Error in daily reset callback: {e}", exc_info=True)
     
     async def _check_lottery(self):
         """定期检查抽奖状态"""

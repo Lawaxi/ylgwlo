@@ -1,12 +1,16 @@
+import json
 import random
+import threading
 import time
-from typing import Dict, List
+from pathlib import Path
+from typing import Dict, List, Optional
 import astrbot.api.message_components as Comp
 from astrbot.api import logger
 from .models import WifeRecord, UserWifeReport, UserMaxSenseReport, Wish
 from .utils import WifeUtil, GroupNameUtil, Chance, RankUtil
 
 
+UP_ANNOUNCE_DEFAULT = "冷却已重置！今日UP成员：%s（UP表示今日所有抽奖中，都有 %g%% 概率抽中）"
 DATA_OUT_DEFAULT = "\n共抽 %d 次，累计带走 %d 人\n最高情愫：%s(%d%%) %d 次\n最多次数：%s(%d%%) %d 次"
 SENSE_KING_DEFAULT = "您是 %d 位小偶像的情愫王：\n%s"
 
@@ -21,9 +25,17 @@ class WifeHandler:
         self.cfg = cfg
         
         self.last_time: Dict[int, int] = {}
+        self.burst_used: set = set()  # 每日重置后已用掉「不计冷却的第一次」的用户
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
         self.star_in_birthday: List[int] = []
+        
+        # 每个群每天一个 UP 成员：group_id -> sid，持久化到文件，重启不丢
+        self.up_file = Path("up_members.json")
+        self.up_members: Dict[str, str] = {}
+        self._up_lock = threading.RLock()
+        self._load_up()
+        self.ensure_up()  # 启动时给还没有 UP 的群补上（不公布，下一个重置时间才公布）
         
         try:
             wishes = self.db.get_all_wishes()
@@ -56,6 +68,126 @@ class WifeHandler:
             except (TypeError, ValueError):
                 return default
 
+    # ---------------- 每日 UP 成员 ----------------
+
+    def get_up_rate(self) -> float:
+        """UP 成员的抽中概率（0~1），配置项 up_rate 为百分数，默认 6"""
+        try:
+            pct = float(self.cfg.get("up_rate", 6)) if self.cfg else 6.0
+        except (TypeError, ValueError):
+            pct = 6.0
+        return max(0.0, min(pct, 100.0)) / 100.0
+
+    def _load_up(self):
+        try:
+            if self.up_file.exists():
+                data = json.loads(self.up_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    self.up_members = {str(k): str(v) for k, v in data.items()}
+        except Exception as e:
+            logger.error(f"【UP成员】读取失败：{e}")
+
+    def _save_up(self):
+        try:
+            self.up_file.write_text(
+                json.dumps(self.up_members, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except Exception as e:
+            logger.error(f"【UP成员】保存失败：{e}")
+
+    def _find_star(self, sid: str) -> Optional[Dict]:
+        for star in self.config.get_star_data():
+            if str(star.get("sid")) == str(sid):
+                return star
+        return None
+
+    def _pick_star(self) -> Optional[Dict]:
+        """随机选一个成员，尽量避开已被其他群选中的"""
+        star_data = self.config.get_star_data()
+        if not star_data:
+            return None
+        return random.choice(star_data)
+
+    def get_groups(self) -> List[str]:
+        """需要 UP 成员的群：配置了 target_group 用配置，否则用系统中出现过的群"""
+        raw = str(self.cfg.get("target_group", "")).strip() if self.cfg else ""
+        groups = [g.strip() for g in raw.split(",") if g.strip()]
+        if groups:
+            return groups
+        return []
+
+    def roll_up(self, groups: List[str]) -> Dict[str, Dict]:
+        """为每个群重新抽取 UP 成员，各群互不相同（成员数足够时）。返回 group_id -> 成员"""
+        result: Dict[str, Dict] = {}
+        with self._up_lock:
+            self.up_members = {}
+            for g in groups:
+                star = self._pick_star()
+                if star is None:
+                    logger.warning("【UP成员】星数据未加载，无法抽取")
+                    break
+                self.up_members[str(g)] = str(star.get("sid"))
+                result[str(g)] = star
+            self._save_up()
+        return result
+
+    def ensure_up(self):
+        """给还没有有效 UP 成员的群各抽一个，已有的保持不变，各群尽量互不相同"""
+        try:
+            groups = self.get_groups()
+            with self._up_lock:
+                changed = False
+                for g in groups:
+                    if self._find_star(self.up_members.get(g)) is None:
+                        star = self._pick_star()
+                        if star is None:
+                            break
+                        sid = str(star.get("sid"))
+                        self.up_members[g] = sid
+                        changed = True
+                if changed or (groups and not self.up_file.exists()):
+                    self._save_up()
+        except Exception as e:
+            logger.error(f"【UP成员】启动初始化失败：{e}")
+
+    def get_up_star(self, group_id) -> Optional[Dict]:
+        """获取某群今日 UP 成员；该群还没有（新群/首次启动）时现抽一个"""
+        gid = str(group_id)
+        with self._up_lock:
+            sid = self.up_members.get(gid)
+            star = self._find_star(sid) if sid else None
+            if star is None:
+                star = self._pick_star()
+                if star is None:
+                    return None
+                self.up_members[gid] = str(star.get("sid"))
+                self._save_up()
+            return star
+
+    def describe_star(self, star: Dict) -> str:
+        """如：SNH48 Team X 李艺彤"""
+        group_name = star.get("g", "")
+        team_name = star.get("t", "")
+        display_group = GroupNameUtil.get_group_name(group_name)
+        if display_group.upper() == team_name.upper() or not team_name:
+            location = display_group
+        else:
+            location = f"{display_group} Team {team_name}"
+        return f"{location} {star.get('s', '未知')}".strip()
+
+    def up_announce_text(self, star: Dict) -> str:
+        """每日 8 点的公布文本（配置项 upAnnounceMsg，可用 %s=成员，%g%%=概率）"""
+        msg = self.cfg.get("upAnnounceMsg", UP_ANNOUNCE_DEFAULT) if self.cfg else UP_ANNOUNCE_DEFAULT
+        name = self.describe_star(star)
+        rate = self.get_up_rate() * 100
+        for args in ((name, rate), (name,)):
+            try:
+                return msg % args
+            except (TypeError, ValueError):
+                continue
+        logger.warning("【配置格式错误】upAnnounceMsg 的占位符不正确，已改用默认文本")
+        return UP_ANNOUNCE_DEFAULT % (name, rate)
+
     def download_star_data(self) -> str:
         return self.config.download_star_data()
     
@@ -70,25 +202,27 @@ class WifeHandler:
             
             current_time = int(time.time())
             
-            if internal_user_id in self.last_time:
-                time_between = current_time - self.last_time[internal_user_id]
-                two_hours = 2 * 3600
-                
-                if time_between < two_hours:
-                    if chance > 0 and self.db.consume_entry(internal_user_id):
-                        chance -= 1
-                        use_chance = True
-                    else:
-                        wait_msg = WifeUtil.get_changing_time_bet(self.last_time[internal_user_id])
-                        yield event.chain_result([
-                            Comp.At(qq=user_id),
-                            Comp.Plain(f"\n{wait_msg}")
-                        ])
-                        return
+            last = self.last_time.get(internal_user_id)
+            two_hours = 2 * 3600
+            
+            if last is not None and current_time - last < two_hours:
+                # 冷却中：有抽奖次数则直接使用，否则提示等待
+                if chance > 0 and self.db.consume_entry(internal_user_id):
+                    chance -= 1
+                    use_chance = True
                 else:
-                    self.last_time[internal_user_id] = current_time
+                    wait_msg = WifeUtil.get_changing_time_bet(last)
+                    yield event.chain_result([
+                        Comp.At(qq=user_id),
+                        Comp.Plain(f"\n{wait_msg}")
+                    ])
+                    return
+            elif last is None and internal_user_id not in self.burst_used:
+                # 每日重置后的第一次抽奖：不计冷却，可以连抽第二次
+                self.burst_used.add(internal_user_id)
             else:
-                self.last_time[internal_user_id] = current_time - 2 * 3600
+                # 第二次抽奖（或冷却已结束后的抽奖）：从现在开始计冷却
+                self.last_time[internal_user_id] = current_time
             
             # 每日第一：每个群每天（重置时间后）第一次成功抽奖的用户
             if group_id not in self.group_update:
@@ -104,7 +238,12 @@ class WifeHandler:
                 ])
                 return
             
-            wife_obj = random.choice(star_data)
+            # 每日 UP：按 up_rate（默认 6%）抽到本群 UP 成员，其余从全部成员中随机
+            up_star = self.get_up_star(group_id)  # 每次先确保本群已有 UP（没有则生成并保存）
+            if up_star is not None and random.random() < self.get_up_rate():
+                wife_obj = up_star
+            else:
+                wife_obj = random.choice(star_data)
             wife_id = int(wife_obj.get("sid", 0))
             wife_name = wife_obj.get("s", "未知")
             
@@ -204,7 +343,7 @@ class WifeHandler:
             if pocket_id != "0":
                 msg_parts.append(Comp.Plain(f"\n{self._get_msg('pocketIdMsg', '口袋ID: %s', pocket_id)}"))
             
-            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time[internal_user_id])}"))
+            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time.get(internal_user_id, 0))}"))
             
             if chance > 0 or use_chance:
                 if use_chance:
@@ -389,14 +528,20 @@ class WifeHandler:
             logger.info(e)
             return f"\n{self._get_msg('errorMsg', '系统错误，请稍后再试')}"
     
-    def reset_daily(self):
-        """每日重置：清除各群「每日第一」标记与特殊抽奖次数"""
+    def reset_daily(self) -> Dict[str, Dict]:
+        """
+        每日重置：清除各群「每日第一」标记与特殊抽奖次数、重置所有人的更换冷却，
+        并为每个群重新抽取今日 UP 成员。返回 group_id -> UP 成员。
+        """
         self.group_update.clear()
         Chance.reset_all()
+        self.last_time.clear()  # 冷却重置：每人重置后可连抽两次，第二次起计冷却
+        self.burst_used.clear()
+        return self.roll_up(self.get_groups())
     
     def reset_user(self, user_id: int):
-        if user_id in self.last_time:
-            del self.last_time[user_id]
+        self.last_time.pop(user_id, None)
+        self.burst_used.discard(user_id)
     
     def reset_birthday_list(self):
         self.star_in_birthday.clear()
