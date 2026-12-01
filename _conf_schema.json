@@ -139,6 +139,16 @@
     "description": "带走老婆的最低情愫值",
     "default": 80
   },
+  "reset_time": {
+    "type": "string",
+    "description": "每日重置时间（HH:MM，24小时制），重置「每日第一」奖励与特殊抽奖次数",
+    "default": "08:00"
+  },
+  "reset_timezone": {
+    "type": "string",
+    "description": "每日重置所用时区（IANA 名称，如 Asia/Shanghai；留空则使用服务器本地时区）",
+    "default": "Asia/Shanghai"
+  },
   "anti_recall_qq": {
     "type": "string",
     "description": "防撤回监控的QQ号（逗号分隔）",

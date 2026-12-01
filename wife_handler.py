@@ -7,6 +7,10 @@ from .models import WifeRecord, UserWifeReport, UserMaxSenseReport, Wish
 from .utils import WifeUtil, GroupNameUtil, Chance, RankUtil
 
 
+DATA_OUT_DEFAULT = "\n共抽 %d 次，累计带走 %d 人\n最高情愫：%s(%d%%) %d 次\n最多次数：%s(%d%%) %d 次"
+SENSE_KING_DEFAULT = "您是 %d 位小偶像的情愫王：\n%s"
+
+
 class WifeHandler:
     
     API_IMAGE = "https://www.snh48.com/images/member/zp_{}.jpg"
@@ -38,16 +42,20 @@ class WifeHandler:
             logger.error(f"【许愿恢复失败】{e}")
     
     def _get_msg(self, key: str, default: str = "", *args) -> str:
-        if not self.cfg:
-            return default
-        msg = self.cfg.get(key, default)
-        if args:
+        msg = self.cfg.get(key, default) if self.cfg else default
+        if not args:
+            return msg
+        try:
+            return msg % args
+        except (TypeError, ValueError) as e:
+            logger.warning(
+                f"【配置格式错误】{key} 的占位符与参数不匹配（需要的参数: {args}）：{e}，已改用默认文本"
+            )
             try:
-                return msg % args
+                return default % args
             except (TypeError, ValueError):
-                return msg
-        return msg
-    
+                return default
+
     def download_star_data(self) -> str:
         return self.config.download_star_data()
     
@@ -79,12 +87,13 @@ class WifeHandler:
                 else:
                     self.last_time[internal_user_id] = current_time
             else:
-                if group_id not in self.group_update:
-                    self.group_update.append(group_id)
-                    self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
-                    first = True
-                
                 self.last_time[internal_user_id] = current_time - 2 * 3600
+            
+            # 每日第一：每个群每天（重置时间后）第一次成功抽奖的用户
+            if group_id not in self.group_update:
+                self.group_update.append(group_id)
+                self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
+                first = True
             
             star_data = self.config.get_star_data()
             if not star_data:
@@ -249,13 +258,12 @@ class WifeHandler:
                 for r in all_records
             ]
             
-            report = UserWifeReport(records)
-            
             bring_threshold = self.cfg.get("bring_threshold", 80) if self.cfg else 80
+            report = UserWifeReport(records, bring_threshold)
             
             if report.get_total_bring() == 0:
                 output += f"\n共抽 {report.get_total()} 次"
-                output += f"\n{self._get_msg('dataVoidOut', '你还没有老婆~ 情愫达到 %d%% 才可以带走捏', bring_threshold)}"
+                output += self._get_msg('dataVoidOut', "\n你还没有老婆~ 情愫达到 %d%% 才可以带走捏", bring_threshold)
             else:
                 wives_by_count = report.get_wives()
                 wives_by_sense = report.get_wives_sort_by_sense()
@@ -263,10 +271,20 @@ class WifeHandler:
                 first_sense = wives_by_sense[0] if wives_by_sense else None
                 first_count = wives_by_count[0] if wives_by_count else None
                 
-                sense_str = f"{first_sense.name}({first_sense.sense}%)" if first_sense else "N/A"
-                count_str = f"{first_count.name}({first_count.sense}%)" if first_count else "N/A"
-                
-                output += f"\n{self._get_msg('dataOut', '共抽 %d 次，累计带走 %d 人\n最高情愫：%s %d 次\n最多次数：%s %d 次', report.get_total(), report.get_total_bring(), sense_str, first_sense.count if first_sense else 0, count_str, first_count.count if first_count else 0)}"
+                # 与 _conf_schema.json 中 dataOut 的 8 个占位符一一对应：
+                # 共抽 %d 次，累计带走 %d 人 / 最高情愫：%s(%d%%) %d 次 / 最多次数：%s(%d%%) %d 次
+                output += self._get_msg(
+                    'dataOut',
+                    DATA_OUT_DEFAULT,
+                    report.get_total(),
+                    report.get_total_bring(),
+                    first_sense.name if first_sense else "N/A",
+                    first_sense.sense if first_sense else 0,
+                    first_sense.count if first_sense else 0,
+                    first_count.name if first_count else "N/A",
+                    first_count.sense if first_count else 0,
+                    first_count.count if first_count else 0,
+                )
             
             output += "\n---------------------------\n"
             max_sense_records = self.db.get_all_records_that_max_sense(internal_user_id, group_id)
@@ -291,7 +309,7 @@ class WifeHandler:
             else:
                 wives_list = max_sense_report.get_wives()[:3]
                 wives_display = " | ".join([f"{w.name}({w.sense}%)" for w in wives_list])
-                output += f"{self._get_msg('senseKingMsg', '您是 %d 位小偶像的情愫王：\n%s', max_sense_report.get_total(), wives_display)}"
+                output += self._get_msg('senseKingMsg', SENSE_KING_DEFAULT, max_sense_report.get_total(), wives_display)
             
             return output
         
@@ -370,6 +388,7 @@ class WifeHandler:
             return f"\n{self._get_msg('errorMsg', '系统错误，请稍后再试')}"
     
     def reset_daily(self):
+        """每日重置：清除各群「每日第一」标记与特殊抽奖次数"""
         self.group_update.clear()
         Chance.reset_all()
     

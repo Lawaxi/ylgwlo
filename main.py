@@ -7,7 +7,7 @@ from astrbot.api import logger, AstrBotConfig
 from .wife_handler import WifeHandler
 from .config import Config
 from .database import Database
-from .schedule_task import WifeLotterySchedule
+from .schedule_task import WifeLotterySchedule, parse_hhmm, get_tz
 
 
 class WifeLotteryPlugin(Star):
@@ -37,10 +37,13 @@ class WifeLotteryPlugin(Star):
         self.db = Database(db_config)
         self.handler = WifeHandler(self.config, self.db, self.cfg)
         
-        self.schedule = WifeLotterySchedule(self.handler)
-        asyncio.create_task(self.schedule.start())
+        reset_time = parse_hhmm(self.cfg.get("reset_time", "08:00"))
+        tz = get_tz(str(self.cfg.get("reset_timezone", "Asia/Shanghai")).strip())
+        self.schedule = WifeLotterySchedule(self.handler, reset_time, tz)
+        # 保存任务引用，避免被垃圾回收，并在插件卸载时取消
+        self._schedule_task = asyncio.create_task(self.schedule.start())
 
-        logger.info("YLG48 Wife Lottery 插件已加载")
+        logger.info(f"YLG48 Wife Lottery 插件已加载，每日重置时间 {reset_time.strftime('%H:%M')}")
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
     async def on_message(self, event: AstrMessageEvent):
@@ -164,3 +167,13 @@ class WifeLotteryPlugin(Star):
                         
         except Exception as e:
             logger.error(f"防撤回处理错误: {e}", exc_info=True)
+
+    async def terminate(self):
+        """插件卸载/重载时停止定时任务，避免旧调度器残留"""
+        try:
+            self.schedule.stop()
+            task = getattr(self, "_schedule_task", None)
+            if task and not task.done():
+                task.cancel()
+        except Exception as e:
+            logger.error(f"停止定时任务失败: {e}", exc_info=True)

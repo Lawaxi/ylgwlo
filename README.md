@@ -54,6 +54,8 @@ rank: 排名                      （排名指令）
 ```
 bring_threshold: 80             （"带走"所需的最低情愫值）
 anti_recall_qq: 123456,789012   （防撤回监控的QQ号，逗号分隔）
+reset_time: 08:00                （每日重置时间，24小时制 HH:MM）
+reset_timezone: Asia/Shanghai    （重置所用时区，留空则用服务器本地时区）
 ```
 
 ### 消息文本配置
