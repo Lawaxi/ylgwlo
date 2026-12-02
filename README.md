@@ -17,6 +17,18 @@
   - 在 json 中找不到的成员（数据被更新/删除）但有抽卡记录时，放在「未匹配」地区，不计入「全部」。
   - 已兑换的卡牌不再显示，该成员显示为未抽到。
 
+## 卡牌锁定
+
+两张记录表（`lottery_records`、`idol_lottery_records`）都有整数列 `locked`（启动时自动补，默认 0）：
+
+| locked | 含义 |
+| --- | --- |
+| 0 | 未上锁。卡牌右上角是打开的小锁，点击后上锁 |
+| 1 | 用户上锁。再点击解锁（改回 0）。「一键选中未带走」不会选中；手动选中仍可兑换，后端也允许 |
+| 2 | 系统指定的不可兑换卡牌。用户不能点击小锁修改，卡牌不能选中；后端拒绝修改，兑换时只要包含这种卡就整单拒绝 |
+
+小锁图标使用 Font Awesome（`fa-lock` / `fa-lock-open`），页面从 cdnjs 加载其样式，用户浏览器需能访问该 CDN。
+
 ## 使用前
 
 1. 本插件的 `db_*` 配置要与 ylgwlo 插件填**同一个数据库**。
@@ -24,7 +36,7 @@
    否则兑换来的抽奖次数不会被消耗、已兑换的卡牌仍会出现在「我的老婆」里。
 3. 如果 ylgwlo 插件里自带了兑换功能，请在它的配置里把 `web_enable` 关掉，否则两个插件会抢同一个端口（5052）、同时响应「兑换」。
 4. 启动时本插件会幂等地补齐字段：`users.entries`、`users.coins` 改为 `DECIMAL(12,1)`、`lottery_records.redeemed`。
-   `lottery_records` 与 `idol_lottery_records` 两张表都会补 `redeemed` 字段。
+   `lottery_records` 与 `idol_lottery_records` 两张表都会补 `redeemed`、`locked` 字段。
    表本身由 ylgwlo 插件创建，表不存在时只打警告，先启动 ylgwlo 再重载本插件即可。
 
 ## 配置

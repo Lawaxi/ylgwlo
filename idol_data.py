@@ -100,14 +100,15 @@ class IdolCatalog:
     def view(self, records: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
         records: 用户未兑换的 idol_lottery_records（含 id / wife_id / wife_name / sense）
-        返回：全部 地区 -> 团 -> 成员 及 抽中统计；cards 为 {成员id: [{id: 记录id, sense}]}（同一成员抽到几次就有几张，情愫从高到低）
+        返回：全部 地区 -> 团 -> 成员 及 抽中统计；cards 为 {成员id: [{id: 记录id, sense}]}（同一成员抽到几次就有几张，情愫从高到低；locked 为锁定状态 0/1/2）
         """
         self._load()
         cards: Dict[str, List[Dict[str, int]]] = {}
         names: Dict[str, str] = {}
         for r in records:
             wid = str(r["wife_id"])
-            cards.setdefault(wid, []).append({"id": int(r["id"]), "sense": int(r["sense"])})
+            cards.setdefault(wid, []).append(
+                {"id": int(r["id"]), "sense": int(r["sense"]), "locked": int(r.get("locked") or 0)})
             names.setdefault(wid, r.get("wife_name") or wid)
         for lst in cards.values():
             lst.sort(key=lambda c: (-c["sense"], c["id"]))

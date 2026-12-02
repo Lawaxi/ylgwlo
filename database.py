@@ -19,6 +19,16 @@ RECORD_TABLES = {
 }
 
 
+# 卡牌锁定状态（两张记录表的 locked 列，整数）：
+#   0 未上锁   1 用户上锁（用户可再点击解锁；仅「一键选中」时不会被选中，手动选中仍可兑换）
+#   2 系统指定的不可兑换卡牌（用户无权修改，后端也不允许兑换）
+LOCK_NONE, LOCK_USER, LOCK_SYSTEM = 0, 1, 2
+
+
+class RedeemBlocked(Exception):
+    """所选卡牌中包含系统锁定（locked = 2）的卡牌，不允许兑换"""
+
+
 class Database:
     def __init__(self, config: Dict[str, Any]):
         self.config = config
@@ -115,6 +125,8 @@ class Database:
                     continue
                 if self._column_type(table, 'redeemed') is None:
                     self._execute_update(f"ALTER TABLE {table} ADD COLUMN redeemed TINYINT(1) NOT NULL DEFAULT 0")
+                if self._column_type(table, 'locked') is None:
+                    self._execute_update(f"ALTER TABLE {table} ADD COLUMN locked TINYINT NOT NULL DEFAULT 0")
         except Exception as e:
             logger.error(f"【兑换】检查/补齐表结构失败: {e}")
 
@@ -152,17 +164,39 @@ class Database:
         """用户尚未兑换的卡牌（每条抽奖记录一张），kind: "48" / "idol" """
         table = self._table(kind)
         sql = f"""
-        SELECT id, wife_id, wife_name, sense, timestamp
+        SELECT id, wife_id, wife_name, sense, timestamp, locked
         FROM {table}
         WHERE user_id = %s AND redeemed = 0
         ORDER BY sense DESC, wife_name ASC, id ASC
         """
         return self._execute_query(sql, (internal_user_id,))
 
+    def set_lock(self, internal_user_id: int, record_id: int, lock: bool, kind: str = "48") -> str:
+        """
+        用户给自己的卡牌上锁(1)/解锁(0)。locked = 2 为系统锁定，用户无权修改。
+        返回: "ok" 成功 / "system" 系统锁定不可改 / "notfound" 记录不存在或已兑换
+        """
+        table = self._table(kind)
+        affected = self._execute_update(
+            f"UPDATE {table} SET locked = %s "
+            f"WHERE id = %s AND user_id = %s AND redeemed = 0 AND locked IN (0, 1)",
+            (LOCK_USER if lock else LOCK_NONE, int(record_id), internal_user_id),
+        )
+        if affected > 0:
+            return "ok"
+        rows = self._execute_query(
+            f"SELECT locked FROM {table} WHERE id = %s AND user_id = %s AND redeemed = 0",
+            (int(record_id), internal_user_id),
+        )
+        if not rows:
+            return "notfound"
+        return "system" if int(rows[0]["locked"]) == LOCK_SYSTEM else "ok"  # 否则：本来就是目标状态
+
     def redeem_records(self, internal_user_id: int, record_ids: Sequence[int], kind: str = "48") -> Tuple[int, Decimal]:
         """
         批量兑换卡牌：每张获得 情愫/10 金币。
         在一个事务内锁定并校验记录（必须属于该用户且未兑换），返回 (实际兑换张数, 获得金币)。
+        locked 为 0 或 1 的允许兑换；所选中含 locked = 2（系统锁定）的卡牌时整单拒绝，抛出 RedeemBlocked。
         """
         table = self._table(kind)
         ids = sorted({int(i) for i in record_ids})
@@ -176,11 +210,13 @@ class Database:
         try:
             cursor.execute("START TRANSACTION")
             cursor.execute(
-                f"SELECT id, sense FROM {table} "
+                f"SELECT id, sense, locked FROM {table} "
                 f"WHERE user_id = %s AND redeemed = 0 AND id IN ({marks}) FOR UPDATE",
                 (internal_user_id, *ids),
             )
             rows = cursor.fetchall()
+            if any(int(r['locked']) == LOCK_SYSTEM for r in rows):
+                raise RedeemBlocked()
             if not rows:
                 cursor.execute("ROLLBACK")
                 return 0, Decimal(0)
@@ -191,6 +227,12 @@ class Database:
             cursor.execute("UPDATE users SET coins = coins + %s WHERE id = %s", (str(gained), internal_user_id))
             cursor.execute("COMMIT")
             return len(valid_ids), gained
+        except RedeemBlocked:
+            try:
+                cursor.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
         except Exception as e:
             try:
                 cursor.execute("ROLLBACK")

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>兑换</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <style>
   :root {
     --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
@@ -63,12 +64,19 @@
   .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c .s { font-size: 12px; color: var(--muted); }
   .c.hi .s { color: var(--orange); font-weight: 600; }
-  .c.ghost { cursor: default; }
+  .c.ghost, .c.sys { cursor: default; }
+  .lock {
+    position: absolute; top: 4px; right: 4px; z-index: 2; width: 24px; height: 24px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer;
+    background: rgba(0,0,0,.45); color: #fff;
+  }
+  .lock.on { background: var(--orange); }
+  .lock.sysl { background: rgba(0,0,0,.65); cursor: not-allowed; }
   .c.ghost .ph img { filter: grayscale(1) opacity(.4); }
   .c.ghost .n { color: var(--muted); }
   .c.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
   .c.sel::after {
-    content: "✓"; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%;
+    content: "✓"; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%;
     background: var(--accent); color: #fff; font-size: 14px; line-height: 22px; text-align: center;
   }
   .empty, .hint { text-align: center; color: var(--muted); padding: 40px 0; }
@@ -173,6 +181,7 @@
   var state = null;                // 48 页数据 + 顶部金币/次数
   var idol = null;                 // 地偶页数据（切到该页时才加载）
   var sense48 = {}, senseIdol = {}; // 记录id -> 情愫，用于计算将获得的金币
+  var card48 = {}, cardIdol = {};   // 记录id -> 卡牌对象（含 locked：0 未上锁 / 1 用户上锁 / 2 系统锁定）
   var openKey = null;              // 地偶页当前展开的团
   var openRegions = new Set();     // 地偶页已展开的城市
   var groupGrid = null;            // 当前展开团的卡片容器（就地展开在该团标签之后）
@@ -209,9 +218,10 @@
 
   /* ---------- 通用卡片 ---------- */
   function makeCard(opt) {
-    // opt: {square, img, name, sense(null=未抽到), id, onError}
+    // opt: {square, img, name, sense(null=未抽到), id, locked, kind}
     var ghost = opt.sense === null;
-    var d = el('div', 'c' + (opt.square ? ' sq' : '') + (ghost ? ' ghost' : '') +
+    var sys = !ghost && opt.locked === 2;        // 系统锁定：不可兑换、用户不能改锁
+    var d = el('div', 'c' + (opt.square ? ' sq' : '') + (ghost ? ' ghost' : '') + (sys ? ' sys' : '') +
       (!ghost && opt.sense >= threshold() ? ' hi' : '') + (!ghost && selected.has(opt.id) ? ' sel' : ''));
     var ph = el('div', 'ph');
     var img = el('img'); img.alt = ''; img.loading = 'lazy';
@@ -223,8 +233,31 @@
     meta.appendChild(el('div', 'n', opt.name));
     meta.appendChild(el('div', 's', ghost ? '未抽到' : '情愫 ' + opt.sense + '%'));
     d.appendChild(ph); d.appendChild(meta);
-    if (!ghost) d.onclick = function () { toggle(opt.id); };   // 未抽到的不能选中
+    if (!ghost) {
+      // 右上角小锁：默认打开；点击上锁(1)，再点解锁(0)；系统锁定(2)不可点击
+      var lk = el('span', 'lock' + (opt.locked ? ' on' : '') + (sys ? ' sysl' : ''));
+      lk.appendChild(el('i', 'fa-solid ' + (opt.locked ? 'fa-lock' : 'fa-lock-open')));
+      lk.title = sys ? '系统锁定，不可修改' : (opt.locked ? '已上锁，点击解锁' : '点击上锁');
+      lk.onclick = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();   // 不触发选中
+        if (!sys) setLock(opt.kind, opt.id, !opt.locked);
+      };
+      d.appendChild(lk);
+      if (!sys) d.onclick = function () { toggle(opt.id); };  // 未抽到、系统锁定的卡不能选中
+    }
     return d;
+  }
+  function setLock(kind, id, lock) {
+    call('lock', { kind: kind, id: id, lock: lock }).then(function (d) {
+      if (d.ok) {
+        var c = (kind === 'idol' ? cardIdol : card48)[id];
+        if (c) c.locked = d.locked;
+        renderBody();
+      } else {
+        toast(d.error || '操作失败');
+        if (kind === 'idol') loadIdol(); else load();
+      }
+    }).catch(function () { toast('网络错误'); });
   }
 
   /* ---------- 第一页：48 ---------- */
@@ -234,11 +267,12 @@
     });
     var grid = $('grid'); grid.textContent = '';
     cards.forEach(function (c) {
-      grid.appendChild(makeCard({ square: false, img: '../img/' + encodeURIComponent(c.wife_id), name: c.name, sense: c.sense, id: c.id }));
+      grid.appendChild(makeCard({ square: false, img: '../img/' + encodeURIComponent(c.wife_id), name: c.name, sense: c.sense, id: c.id, locked: c.locked, kind: '48' }));
     });
     $('count').textContent = cards.length ? '(' + cards.length + ')' : '';
     $('empty').hidden = cards.length > 0;
-    var low = state.cards.filter(function (c) { return c.sense < state.threshold; }).length;
+    // 一键选中未带走：已上锁(1)和系统锁定(2)的卡不选
+    var low = state.cards.filter(function (c) { return c.sense < state.threshold && !c.locked; }).length;
     $('selLow').disabled = low === 0;
     $('selLow').textContent = '一键选中未带走' + (low ? '（' + low + '）' : '');
     $('clear').disabled = selected.size === 0;
@@ -305,7 +339,7 @@
     if (list && list.length) {
       // 抽到几次就展示几张卡
       list.forEach(function (c) {
-        grid.appendChild(makeCard({ square: true, img: m.img, name: m.name, sense: c.sense, id: c.id }));
+        grid.appendChild(makeCard({ square: true, img: m.img, name: m.name, sense: c.sense, id: c.id, locked: c.locked, kind: 'idol' }));
       });
     } else {
       grid.appendChild(makeCard({ square: true, img: m.img, name: m.name, sense: null, id: null }));
@@ -363,21 +397,21 @@
   }
   function applyState(d) {
     state = d;
-    sense48 = {};
-    d.cards.forEach(function (c) { sense48[c.id] = c.sense; });
-    // 清理已不存在的选中项
-    if (page === '48') selected.forEach(function (id) { if (!(id in sense48)) selected.delete(id); });
+    sense48 = {}; card48 = {};
+    d.cards.forEach(function (c) { sense48[c.id] = c.sense; card48[c.id] = c; });
+    // 清理已不存在 / 已被系统锁定的选中项
+    if (page === '48') selected.forEach(function (id) { if (!(id in sense48) || card48[id].locked === 2) selected.delete(id); });
     renderTop();
     if (page === '48') render48();
     renderDock();
   }
   function applyIdol(d) {
     idol = d;
-    senseIdol = {};
+    senseIdol = {}; cardIdol = {};
     if (d.cards) Object.keys(d.cards).forEach(function (wid) {
-      d.cards[wid].forEach(function (c) { senseIdol[c.id] = c.sense; });
+      d.cards[wid].forEach(function (c) { senseIdol[c.id] = c.sense; cardIdol[c.id] = c; });
     });
-    if (page === 'idol') selected.forEach(function (id) { if (!(id in senseIdol)) selected.delete(id); });
+    if (page === 'idol') selected.forEach(function (id) { if (!(id in senseIdol) || cardIdol[id].locked === 2) selected.delete(id); });
     if (openKey && !findGroup()) openKey = null;
     if (page === 'idol') { renderIdolCats(); renderIdolCards(); renderDock(); }
   }
@@ -417,7 +451,7 @@
   $('clear').onclick = clearSel;
   $('dclear').onclick = clearSel;
   $('selLow').onclick = function () {
-    state.cards.forEach(function (c) { if (c.sense < state.threshold) selected.add(c.id); });
+    state.cards.forEach(function (c) { if (c.sense < state.threshold && !c.locked) selected.add(c.id); });
     renderBody(); renderDock();
   };
   $('exch').onclick = function () {

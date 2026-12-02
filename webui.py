@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 
 from astrbot.api import logger
 
+from .database import RedeemBlocked
+
 WEB_DIR = Path(__file__).parent / "web"
 STATIC_FILES = {
     "primogem.webp": "Item_Primogem.webp",
@@ -122,6 +124,7 @@ class WebUI:
                     "wife_id": str(c["wife_id"]),
                     "name": c["wife_name"],
                     "sense": int(c["sense"]),
+                    "locked": int(c.get("locked") or 0),
                 }
                 for c in cards
             ],
@@ -152,13 +155,29 @@ class WebUI:
             return 400, {"ok": False, "error": "参数错误"}
         if len(clean) > MAX_REDEEM_PER_REQUEST:
             return 400, {"ok": False, "error": f"一次最多兑换 {MAX_REDEEM_PER_REQUEST} 张"}
-        count, gained = self.db.redeem_records(user_id, clean, kind)
+        try:
+            count, gained = self.db.redeem_records(user_id, clean, kind)
+        except RedeemBlocked:
+            return 400, {"ok": False, "error": "所选卡牌中包含系统锁定、不可兑换的卡牌"}
         if count == 0:
             return 400, {"ok": False, "error": "所选卡牌不可兑换（可能已兑换）"}
         state = self.build_state(user_id) or {"ok": True}
         state["redeemed_count"] = count
         state["gained"] = fmt_coins(gained)
         return 200, state
+
+    def set_lock(self, user_id: int, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """用户给自己的卡牌上锁 / 解锁；系统锁定（locked = 2）的不允许修改"""
+        kind = str(body.get("kind", "48"))
+        rid, lock = body.get("id"), body.get("lock")
+        if kind not in KINDS or isinstance(rid, bool) or not isinstance(rid, int) or not isinstance(lock, bool):
+            return 400, {"ok": False, "error": "参数错误"}
+        status = self.db.set_lock(user_id, rid, lock, kind)
+        if status == "system":
+            return 403, {"ok": False, "error": "该卡牌被系统锁定，无法修改"}
+        if status == "notfound":
+            return 404, {"ok": False, "error": "卡牌不存在或已兑换"}
+        return 200, {"ok": True, "locked": 1 if lock else 0}
 
     def fetch_image(self, wife_id: str) -> Optional[Tuple[bytes, str]]:
         """代理拉取成员照片（源站需要 Referer），带内存缓存；失败返回 None"""
@@ -257,7 +276,7 @@ def _make_handler(webui: WebUI):
         def do_POST(self):
             try:
                 parts = [p for p in urlsplit(self.path).path.split("/") if p]
-                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem"):
+                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem", "lock"):
                     return self._text(404, "Not Found")
                 uid = self._user_from_token(parts[1])
                 if uid is None:
@@ -270,10 +289,12 @@ def _make_handler(webui: WebUI):
                     body = json.loads(raw.decode("utf-8")) if raw else {}
                 except (ValueError, UnicodeDecodeError):
                     return self._json(400, {"ok": False, "error": "参数错误"})
+                body = body if isinstance(body, dict) else {}
                 if parts[2] == "entry":
                     code, data = webui.exchange_entry(uid)
+                elif parts[2] == "lock":
+                    code, data = webui.set_lock(uid, body)
                 else:
-                    body = body if isinstance(body, dict) else {}
                     code, data = webui.redeem(uid, body.get("ids"), str(body.get("kind", "48")))
                 self._json(code, data)
             except Exception as e:
