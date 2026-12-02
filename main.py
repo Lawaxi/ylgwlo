@@ -274,23 +274,40 @@ class WifeLotteryPlugin(Star):
 
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def on_private_redeem(self, event: AstrMessageEvent):
+        """
+        私聊「兑换」获取兑换链接。
+
+        关于「群临时会话」：OneBot 11 标准只有 send_private_msg（发给好友），没有任何
+        「回复/发送群临时会话」的 API，所以对方不是好友、从群里发起的临时会话，
+        机器人无论怎么调用接口都回复不了（QQ 返回 retcode 1500：请先添加对方为好友）。
+        好友私聊的消息事件 sub_type 是 "friend"；群临时会话的 sub_type 是 "group"，
+        因此收到 sub_type == "group" 的「兑换」时，直接在群里 @ 对方提示先添加好友，然后 return，
+        不再尝试发送私聊消息。
+        """
         if not self.login:
             return
         try:
             raw = getattr(event.message_obj, "raw_message", None)
             msg_type = raw.get("message_type") if isinstance(raw, dict) else None
             if msg_type == "group" or (msg_type is None and event.get_group_id()):
-                return  # 群聊消息不处理
+                return  # 普通群聊消息不处理
 
             text = (event.message_str or "").strip()
             if not text:
                 return
             qq = str(event.get_sender_id())
+            is_command = text in self.config.get_redeem_commands()
 
-            if text in self.config.get_redeem_commands():
-                kind, payload = await asyncio.to_thread(
-                    self.login.start, qq, self._private_source_group(event)
-                )
+            # 群临时会话：无法回复，在群里提示后直接结束
+            if isinstance(raw, dict) and raw.get("sub_type") == "group":
+                if is_command:  # 只对「兑换」指令提示，避免对临时会话里的其他消息刷屏
+                    event.stop_event()
+                    await self._tip_add_friend(event, qq, text)
+                return
+
+            # 一律按 QQ 号检查该用户在系统中有几个账号（每个账号对应一个群）
+            if is_command:
+                kind, payload = await asyncio.to_thread(self.login.start, qq)
             else:
                 res = await asyncio.to_thread(self.login.choose, qq, text)
                 if res is None:
@@ -298,13 +315,14 @@ class WifeLotteryPlugin(Star):
                 kind, payload = res
 
             event.stop_event()
+            # 回复使用框架默认的私聊发送（即 send_private_msg）
             if kind == "none":
                 yield event.plain_result(self.cfg.get("noAccountMsg", "无账号"))
             elif kind == "link":
                 yield event.plain_result(self.cfg.get("redeemLinkMsg", "兑换链接：%s") % payload)
             elif kind == "invalid":
                 yield event.plain_result(self.cfg.get("redeemChooseInvalidMsg", "序号无效，请回复 1-%d") % payload)
-            elif kind == "choose":
+            else:  # choose
                 lines = []
                 for i, acc in enumerate(payload, 1):
                     lines.append(f"{i}、{await self._group_label(event, acc['group_id'])}")
@@ -315,6 +333,30 @@ class WifeLotteryPlugin(Star):
         except Exception as e:
             logger.error(f"私聊兑换处理错误: {e}", exc_info=True)
             yield event.plain_result(self.cfg.get("errorMsg", "系统错误，请稍后再试"))
+
+    async def _tip_add_friend(self, event: AstrMessageEvent, qq: str, cmd: str):
+        """在发起临时会话的群里 @ 对方，提示先添加好友（不在群里发链接）"""
+        group_id = self._private_source_group(event)
+        if not group_id:
+            logger.warning(f"收到 {qq} 的群临时会话「{cmd}」，但事件中没有来源群号，无法在群里提示")
+            return
+        tip = self.cfg.get(
+            "redeemTempFailMsg", "无法通过群临时会话发送兑换链接，请先添加机器人为好友，然后私聊发送「%s」"
+        )
+        try:
+            tip = tip % cmd
+        except (TypeError, ValueError):
+            pass
+        try:
+            await event.bot.send_group_msg(
+                group_id=int(group_id),
+                message=[
+                    {"type": "at", "data": {"qq": str(qq)}},
+                    {"type": "text", "data": {"text": " " + tip}},
+                ],
+            )
+        except Exception as e:
+            logger.error(f"群内提示发送失败（群 {group_id}）: {e}")
 
     async def terminate(self):
         """插件卸载/重载时停止定时任务与 WebUI，避免旧实例残留"""

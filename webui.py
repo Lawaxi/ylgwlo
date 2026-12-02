@@ -275,19 +275,13 @@ class LoginFlow:
         self._pending: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
         self._lock = threading.Lock()
 
-    def start(self, qq: str, group_id: str = "") -> Tuple[str, Any]:
+    def start(self, qq: str) -> Tuple[str, Any]:
         """
-        返回:
+        按 QQ 号检查系统中有几个账号（每个账号对应一个群）。返回:
           ("none", None)            无账号
-          ("link", url)             直接给链接
-          ("choose", [账号, ...])    需要用户回复序号选择
-        group_id 非空表示是从群里发起的私聊，直接用该群的账号，不需要检查/选择。
+          ("link", url)             只有一个账号，直接给链接
+          ("choose", [账号, ...])    多个账号，需要用户回复序号选择
         """
-        if group_id:
-            uid = self.db.find_user_id(group_id, qq)
-            if uid is None:
-                return "none", None
-            return "link", self.webui.make_link(uid)
         accounts = self.db.get_accounts_by_qq(qq)
         if not accounts:
             return "none", None

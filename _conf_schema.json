@@ -162,7 +162,7 @@
   "upAnnounceMsg": {
     "type": "text",
     "description": "每日重置时发到各群的 UP 公布消息（%s=UP成员，%g%%=抽中概率，概率可省略）",
-    "default": "冷却已重置！今日UP成员：%s（UP表示今日所有抽奖中，都有 %g%% 概率抽中）"
+    "default": "冷却已重置！今日UP成员：%s（抽中概率 %g%%）"
   },
   "web_enable": {
     "type": "bool",
@@ -208,6 +208,11 @@
     "type": "text",
     "description": "兑换链接消息（%s 为链接）",
     "default": "兑换链接：%s"
+  },
+  "redeemTempFailMsg": {
+    "type": "text",
+    "description": "群临时会话发送链接失败时，在群里 @ 对方的提示（%s 为兑换指令）",
+    "default": "无法通过群临时会话发送兑换链接，请先添加机器人为好友，然后私聊发送「%s」"
   },
   "anti_recall_qq": {
     "type": "string",
