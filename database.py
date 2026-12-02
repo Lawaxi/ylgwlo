@@ -1,9 +1,9 @@
-"""数据库部分：与 ylgwlo 插件共用同一个 MySQL 库，只包含兑换功能用到的读写。
+"""数据库部分：与 ylgwlo 插件（48 / 地偶）共用同一个 MySQL 库，只包含兑换功能用到的读写。
 
 不负责建库建表（由 ylgwlo 插件负责）；只在启动时幂等地补齐兑换需要的字段：
   users.entries            抽奖次数
   users.coins              金币，改为 DECIMAL(12,1) 支持一位小数
-  lottery_records.redeemed 卡牌是否已兑换
+  lottery_records.redeemed / idol_lottery_records.redeemed 卡牌是否已兑换
 """
 import pymysql
 from decimal import Decimal
@@ -11,6 +11,12 @@ from dbutils.pooled_db import PooledDB
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from astrbot.api import logger
+
+# 两种卡牌来源：48（原 lottery_records）与 地偶（idol_lottery_records），共用 users 表
+RECORD_TABLES = {
+    "48": "lottery_records",
+    "idol": "idol_lottery_records",
+}
 
 
 class Database:
@@ -95,18 +101,29 @@ class Database:
 
     def _ensure_schema(self):
         try:
-            if not (self._table_exists('users') and self._table_exists('lottery_records')):
-                logger.warning("【兑换】数据库中没有 users / lottery_records 表，请先启动 ylgwlo 插件建表后重载本插件")
+            if not self._table_exists('users'):
+                logger.warning("【兑换】数据库中没有 users 表，请先启动 ylgwlo 插件建表后重载本插件")
                 return
             if self._column_type('users', 'entries') is None:
                 self._execute_update("ALTER TABLE users ADD COLUMN entries INT NOT NULL DEFAULT 0")
             coins_type = self._column_type('users', 'coins')
             if coins_type is not None and coins_type != 'decimal':
                 self._execute_update("ALTER TABLE users MODIFY COLUMN coins DECIMAL(12,1) NOT NULL DEFAULT 0")
-            if self._column_type('lottery_records', 'redeemed') is None:
-                self._execute_update("ALTER TABLE lottery_records ADD COLUMN redeemed TINYINT(1) NOT NULL DEFAULT 0")
+            for kind, table in RECORD_TABLES.items():
+                if not self._table_exists(table):
+                    logger.warning(f"【兑换】数据库中没有 {table} 表（{kind} 卡牌），该部分将无法使用")
+                    continue
+                if self._column_type(table, 'redeemed') is None:
+                    self._execute_update(f"ALTER TABLE {table} ADD COLUMN redeemed TINYINT(1) NOT NULL DEFAULT 0")
         except Exception as e:
             logger.error(f"【兑换】检查/补齐表结构失败: {e}")
+
+    @staticmethod
+    def _table(kind: str) -> str:
+        """kind -> 表名（白名单，避免拼接 SQL 时注入）"""
+        if kind not in RECORD_TABLES:
+            raise ValueError(f"未知的卡牌类型: {kind}")
+        return RECORD_TABLES[kind]
 
     # ---------------- 账号 ----------------
 
@@ -131,21 +148,23 @@ class Database:
 
     # ---------------- 卡牌 ----------------
 
-    def get_unredeemed_cards(self, internal_user_id: int) -> List[Dict[str, Any]]:
-        """用户尚未兑换的卡牌（每条抽奖记录一张）"""
-        sql = """
+    def get_unredeemed_cards(self, internal_user_id: int, kind: str = "48") -> List[Dict[str, Any]]:
+        """用户尚未兑换的卡牌（每条抽奖记录一张），kind: "48" / "idol" """
+        table = self._table(kind)
+        sql = f"""
         SELECT id, wife_id, wife_name, sense, timestamp
-        FROM lottery_records
+        FROM {table}
         WHERE user_id = %s AND redeemed = 0
         ORDER BY sense DESC, wife_name ASC, id ASC
         """
         return self._execute_query(sql, (internal_user_id,))
 
-    def redeem_records(self, internal_user_id: int, record_ids: Sequence[int]) -> Tuple[int, Decimal]:
+    def redeem_records(self, internal_user_id: int, record_ids: Sequence[int], kind: str = "48") -> Tuple[int, Decimal]:
         """
         批量兑换卡牌：每张获得 情愫/10 金币。
         在一个事务内锁定并校验记录（必须属于该用户且未兑换），返回 (实际兑换张数, 获得金币)。
         """
+        table = self._table(kind)
         ids = sorted({int(i) for i in record_ids})
         if not ids:
             return 0, Decimal(0)
@@ -157,7 +176,7 @@ class Database:
         try:
             cursor.execute("START TRANSACTION")
             cursor.execute(
-                f"SELECT id, sense FROM lottery_records "
+                f"SELECT id, sense FROM {table} "
                 f"WHERE user_id = %s AND redeemed = 0 AND id IN ({marks}) FOR UPDATE",
                 (internal_user_id, *ids),
             )
@@ -168,7 +187,7 @@ class Database:
             valid_ids = [int(r['id']) for r in rows]
             gained = Decimal(sum(int(r['sense']) for r in rows)) / 10
             vmarks = ",".join(["%s"] * len(valid_ids))
-            cursor.execute(f"UPDATE lottery_records SET redeemed = 1 WHERE id IN ({vmarks})", tuple(valid_ids))
+            cursor.execute(f"UPDATE {table} SET redeemed = 1 WHERE id IN ({vmarks})", tuple(valid_ids))
             cursor.execute("UPDATE users SET coins = coins + %s WHERE id = %s", (str(gained), internal_user_id))
             cursor.execute("COMMIT")
             return len(valid_ids), gained

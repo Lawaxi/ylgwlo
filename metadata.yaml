@@ -1,7 +1,7 @@
 name: astrbot_plugin_ylgwlo_redeem
 display_name: ylgwlo-redeem
 desc: "ylgwlo 兑换插件：私聊获取兑换链接，在 WebUI 中用金币兑换抽奖次数、将卡牌兑换为金币（与 ylgwlo 共用数据库）"
-version: v1.0.0
+version: v1.1.0
 author: LAWAXI
 repo: https://github.com/Lawaxi/ylgwlo/
 

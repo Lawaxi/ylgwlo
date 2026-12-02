@@ -29,6 +29,11 @@
     "description": "带走老婆的最低情愫值（WebUI 中 ≥ 此值显示橙色外框，请与 ylgwlo 插件保持一致）",
     "default": 80
   },
+  "idol_data_file": {
+    "type": "string",
+    "description": "地偶成员数据文件（地偶插件生成的 idol_schoid_json.json；相对路径相对于 AstrBot 运行目录，也可填绝对路径）",
+    "default": "idol_schoid_json.json"
+  },
   "redeem": {
     "type": "string",
     "description": "兑换页面指令（私聊机器人发送，获取兑换链接）",

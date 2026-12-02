@@ -22,6 +22,7 @@ STATIC_FILES = {
     "primogem.webp": "Item_Primogem.webp",
     "fate.webp": "Item_Intertwined_Fate.webp",
 }
+KINDS = ("48", "idol")  # 卡牌类型：48 / 地偶
 IMAGE_API = "https://www.snh48.com/images/member/zp_{}.jpg"
 IMAGE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -61,13 +62,14 @@ class TokenStore:
 
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
-                 entry_cost: int = 20, threshold: int = 80):
+                 entry_cost: int = 20, threshold: int = 80, catalog=None):
         self.db = db
         self.host = host
         self.port = int(port)
         self.root = (root or "").strip().rstrip("/") or f"http://localhost:{self.port}"
         self.entry_cost = int(entry_cost)
         self.threshold = int(threshold)
+        self.catalog = catalog  # 地偶图鉴（IdolCatalog），可为 None
         self.tokens = TokenStore()
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -125,12 +127,23 @@ class WebUI:
             ],
         }
 
+    def build_idol_view(self, user_id: int) -> Dict[str, Any]:
+        """地偶页：全部地偶按 地区 -> 团 分类，并匹配该用户未兑换的抽卡记录"""
+        if self.catalog is None:
+            return {"ok": False, "error": "地偶功能未启用"}
+        records = self.db.get_unredeemed_cards(user_id, "idol")
+        view = self.catalog.view(records)
+        view["threshold"] = self.threshold
+        return view
+
     def exchange_entry(self, user_id: int) -> Tuple[int, Dict[str, Any]]:
         if not self.db.exchange_entry(user_id, self.entry_cost):
             return 400, {"ok": False, "error": f"金币不足，需要 {self.entry_cost} 金币"}
         return 200, self.build_state(user_id) or {"ok": True}
 
-    def redeem(self, user_id: int, ids: Any) -> Tuple[int, Dict[str, Any]]:
+    def redeem(self, user_id: int, ids: Any, kind: str = "48") -> Tuple[int, Dict[str, Any]]:
+        if kind not in KINDS:
+            return 400, {"ok": False, "error": "参数错误"}
         if not isinstance(ids, list) or not ids:
             return 400, {"ok": False, "error": "未选择卡牌"}
         try:
@@ -139,7 +152,7 @@ class WebUI:
             return 400, {"ok": False, "error": "参数错误"}
         if len(clean) > MAX_REDEEM_PER_REQUEST:
             return 400, {"ok": False, "error": f"一次最多兑换 {MAX_REDEEM_PER_REQUEST} 张"}
-        count, gained = self.db.redeem_records(user_id, clean)
+        count, gained = self.db.redeem_records(user_id, clean, kind)
         if count == 0:
             return 400, {"ok": False, "error": "所选卡牌不可兑换（可能已兑换）"}
         state = self.build_state(user_id) or {"ok": True}
@@ -223,6 +236,11 @@ def _make_handler(webui: WebUI):
                     if state is None:
                         return self._json(404, {"ok": False, "error": "账号不存在"})
                     return self._json(200, state)
+                if len(parts) == 3 and parts[0] == "api" and parts[2] == "idol":
+                    uid = self._user_from_token(parts[1])
+                    if uid is None:
+                        return self._json(404, {"ok": False, "error": "链接无效或已失效"})
+                    return self._json(200, webui.build_idol_view(uid))
                 if len(parts) == 2 and parts[0] == "static" and parts[1] in STATIC_FILES:
                     data = (WEB_DIR / STATIC_FILES[parts[1]]).read_bytes()
                     return self._send(200, data, "image/webp", {"Cache-Control": "public, max-age=86400"})
@@ -255,7 +273,8 @@ def _make_handler(webui: WebUI):
                 if parts[2] == "entry":
                     code, data = webui.exchange_entry(uid)
                 else:
-                    code, data = webui.redeem(uid, body.get("ids") if isinstance(body, dict) else None)
+                    body = body if isinstance(body, dict) else {}
+                    code, data = webui.redeem(uid, body.get("ids"), str(body.get("kind", "48")))
                 self._json(code, data)
             except Exception as e:
                 logger.error(f"【兑换WebUI】POST 处理错误: {e}", exc_info=True)
