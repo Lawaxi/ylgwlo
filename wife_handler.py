@@ -281,10 +281,21 @@ class WifeHandler:
                 first_sense = wives_by_sense[0] if wives_by_sense else None
                 first_count = wives_by_count[0] if wives_by_count else None
                 
-                sense_str = f"{first_sense.name}({first_sense.sense}%)" if first_sense else "N/A"
-                count_str = f"{first_count.name}({first_count.sense}%)" if first_count else "N/A"
-                
-                output += f"\n{self._get_msg('dataOut', '共抽 %d 次，累计带走 %d 人\n最高情愫：%s %d 次\n最多次数：%s %d 次', report.get_total(), report.get_total_bring(), sense_str, first_sense.count if first_sense else 0, count_str, first_count.count if first_count else 0)}"
+                s_name = first_sense.name if first_sense else "N/A"
+                s_sense = first_sense.sense if first_sense else 0
+                s_count = first_sense.count if first_sense else 0
+                c_name = first_count.name if first_count else "N/A"
+                c_sense = first_count.sense if first_count else 0
+                c_count = first_count.count if first_count else 0
+
+                data_default = '共抽 %d 次，累计带走 %d 人\n最高情愫：%s(%d%%) %d 次\n最多次数：%s(%d%%) %d 次'
+                data_msg = self._get_msg(
+                    'dataOut', data_default,
+                    report.get_total(), report.get_total_bring(),
+                    s_name, s_sense, s_count,
+                    c_name, c_sense, c_count
+                )
+                output += f"\n{data_msg}"
             
             output += "\n---------------------------\n"
             max_sense_records = self.db.get_all_records_that_max_sense(internal_user_id, group_id)
