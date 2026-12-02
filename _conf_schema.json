@@ -1,0 +1,92 @@
+{
+  "db_host": {
+    "type": "string",
+    "description": "数据库地址（必须与 ylgwlo 插件使用同一个数据库）",
+    "default": "localhost"
+  },
+  "db_port": {
+    "type": "int",
+    "description": "数据库端口",
+    "default": 3306
+  },
+  "db_user": {
+    "type": "string",
+    "description": "数据库用户",
+    "default": "root"
+  },
+  "db_password": {
+    "type": "string",
+    "description": "数据库密码",
+    "default": "password"
+  },
+  "db_name": {
+    "type": "string",
+    "description": "数据库名",
+    "default": "lottery"
+  },
+  "bring_threshold": {
+    "type": "int",
+    "description": "带走老婆的最低情愫值（WebUI 中 ≥ 此值显示橙色外框，请与 ylgwlo 插件保持一致）",
+    "default": 80
+  },
+  "redeem": {
+    "type": "string",
+    "description": "兑换页面指令（私聊机器人发送，获取兑换链接）",
+    "default": "兑换"
+  },
+  "web_enable": {
+    "type": "bool",
+    "description": "是否开启兑换 WebUI",
+    "default": true
+  },
+  "web_host": {
+    "type": "string",
+    "description": "WebUI 监听地址",
+    "default": "0.0.0.0"
+  },
+  "web_port": {
+    "type": "int",
+    "description": "WebUI 监听端口",
+    "default": 5052
+  },
+  "web_root": {
+    "type": "string",
+    "description": "WebUI 对外访问地址（发给用户的链接开头），如 http://1.2.3.4:5052 或 https://example.com/ylg；留空则为 http://localhost:端口",
+    "default": ""
+  },
+  "entry_cost": {
+    "type": "int",
+    "description": "兑换 1 次抽奖次数所需金币",
+    "default": 20
+  },
+  "noAccountMsg": {
+    "type": "string",
+    "description": "私聊兑换时无账号提示",
+    "default": "无账号"
+  },
+  "redeemChooseMsg": {
+    "type": "text",
+    "description": "私聊兑换时多账号选择提示（%d 为账号数，%s 为选项列表）",
+    "default": "检测到你有 %d 个账号，请回复序号选择：\n%s"
+  },
+  "redeemChooseInvalidMsg": {
+    "type": "string",
+    "description": "选择序号无效提示（%d 为账号数）",
+    "default": "序号无效，请回复 1-%d"
+  },
+  "redeemLinkMsg": {
+    "type": "text",
+    "description": "兑换链接消息（%s 为链接）",
+    "default": "兑换链接：%s"
+  },
+  "redeemTempFailMsg": {
+    "type": "text",
+    "description": "从群临时会话发来「兑换」时，在群里 @ 对方的提示（%s 为兑换指令）",
+    "default": "无法通过群临时会话发送兑换链接，请先添加机器人为好友，然后私聊发送「%s」"
+  },
+  "errorMsg": {
+    "type": "string",
+    "description": "通用错误提示",
+    "default": "系统错误，请稍后再试"
+  }
+}
