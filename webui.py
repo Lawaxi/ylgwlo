@@ -13,7 +13,7 @@ from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from astrbot.api import logger
 
@@ -64,7 +64,7 @@ class TokenStore:
 
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
-                 entry_cost: int = 20, threshold: int = 80, catalog=None):
+                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None):
         self.db = db
         self.host = host
         self.port = int(port)
@@ -72,6 +72,7 @@ class WebUI:
         self.entry_cost = int(entry_cost)
         self.threshold = int(threshold)
         self.catalog = catalog  # 地偶图鉴（IdolCatalog），可为 None
+        self.star_catalog = star_catalog  # 48 图鉴（StarCatalog），可为 None
         self.tokens = TokenStore()
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -136,6 +137,15 @@ class WebUI:
             return {"ok": False, "error": "地偶功能未启用"}
         records = self.db.get_unredeemed_cards(user_id, "idol")
         view = self.catalog.view(records)
+        view["threshold"] = self.threshold
+        return view
+
+    def build_star48_view(self, user_id: int, by: str) -> Dict[str, Any]:
+        """48 图鉴：按期数 / 按团分类，并匹配该用户未兑换的抽卡记录"""
+        if self.star_catalog is None:
+            return {"ok": False, "error": "48 图鉴未启用"}
+        records = self.db.get_unredeemed_cards(user_id, "48")
+        view = self.star_catalog.view(records, by)
         view["threshold"] = self.threshold
         return view
 
@@ -260,6 +270,12 @@ def _make_handler(webui: WebUI):
                     if uid is None:
                         return self._json(404, {"ok": False, "error": "链接无效或已失效"})
                     return self._json(200, webui.build_idol_view(uid))
+                if len(parts) == 3 and parts[0] == "api" and parts[2] == "star48":
+                    uid = self._user_from_token(parts[1])
+                    if uid is None:
+                        return self._json(404, {"ok": False, "error": "链接无效或已失效"})
+                    by = (parse_qs(urlsplit(self.path).query).get("by") or ["period"])[0]
+                    return self._json(200, webui.build_star48_view(uid, by))
                 if len(parts) == 2 and parts[0] == "static" and parts[1] in STATIC_FILES:
                     data = (WEB_DIR / STATIC_FILES[parts[1]]).read_bytes()
                     return self._send(200, data, "image/webp", {"Cache-Control": "public, max-age=86400"})

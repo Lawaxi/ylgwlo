@@ -1,0 +1,101 @@
+{
+  "_说明": "队伍顺序即显示顺序。style 是直接写进标签的 CSS，可写渐变（如 Ft 的双色）。g 为 star_data.json 中的 g 字段；队名规则：g + '48 Team ' + t（g 为 IDFT 时固定为 'IDOLS Ft'）。表中没有的队伍会附在同一个 g 的最后，使用 default_style；表中没有的 g 排在最末尾。",
+  "default_style": "background:#BBB;color:#1f2430",
+  "teams": [
+    {
+      "g": "SNH",
+      "name": "SNH48 Team SII",
+      "style": "background:#90d4f7;color:#1f2430"
+    },
+    {
+      "g": "SNH",
+      "name": "SNH48 Team NII",
+      "style": "background:#ab81b7;color:#fff"
+    },
+    {
+      "g": "SNH",
+      "name": "SNH48 Team HII",
+      "style": "background:#f39a00;color:#1f2430"
+    },
+    {
+      "g": "SNH",
+      "name": "SNH48 Team X",
+      "style": "background:#b1d61b;color:#1f2430"
+    },
+    {
+      "g": "SNH",
+      "name": "SNH48 Team XII",
+      "style": "background:#04b974;color:#1f2430"
+    },
+    {
+      "g": "SNH",
+      "name": "SNH48 Team Ft",
+      "style": "background:linear-gradient(90deg,#E10164 50%,#00AF50 50%);color:#fff"
+    },
+    {
+      "g": "GNZ",
+      "name": "GNZ48 Team G",
+      "style": "background:#A5C40F;color:#1f2430"
+    },
+    {
+      "g": "GNZ",
+      "name": "GNZ48 Team NIII",
+      "style": "background:#ffe249;color:#1f2430"
+    },
+    {
+      "g": "GNZ",
+      "name": "GNZ48 Team Z",
+      "style": "background:#ea627b;color:#fff"
+    },
+    {
+      "g": "BEJ",
+      "name": "BEJ48 Team B",
+      "style": "background:#FE2472;color:#fff"
+    },
+    {
+      "g": "BEJ",
+      "name": "BEJ48 Team E",
+      "style": "background:#0CC8C3;color:#1f2430"
+    },
+    {
+      "g": "BEJ",
+      "name": "BEJ48 Team J",
+      "style": "background:#1C62A6;color:#fff"
+    },
+    {
+      "g": "CKG",
+      "name": "CKG48 Team C",
+      "style": "background:#ffb907;color:#1f2430"
+    },
+    {
+      "g": "CKG",
+      "name": "CKG48 Team K",
+      "style": "background:#fd5e53;color:#fff"
+    },
+    {
+      "g": "SHY",
+      "name": "SHY48 Team SIII",
+      "style": "background:#E300CE;color:#fff"
+    },
+    {
+      "g": "SHY",
+      "name": "SHY48 Team HIII",
+      "style": "background:#521A71;color:#fff"
+    },
+    {
+      "g": "CGT",
+      "name": "CGT48 Team CII",
+      "style": "background:#E60000;color:#fff"
+    },
+    {
+      "g": "CGT",
+      "name": "CGT48 Team GII",
+      "style": "background:#01569F;color:#fff"
+    },
+    {
+      "g": "IDFT",
+      "name": "IDOLS Ft",
+      "style": "background:#b4006e;color:#fff"
+    }
+  ]
+}

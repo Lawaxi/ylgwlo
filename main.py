@@ -6,6 +6,7 @@ from astrbot.api.star import Context, Star
 
 from .database import Database
 from .idol_data import IdolCatalog
+from .star48_data import StarCatalog
 from .webui import LoginFlow, WebUI
 
 
@@ -39,6 +40,7 @@ class YlgwloRedeemPlugin(Star):
                 entry_cost=int(config.get("entry_cost", 20) or 20),
                 threshold=int(config.get("bring_threshold", 80)),
                 catalog=IdolCatalog(str(config.get("idol_data_file", "idol_schoid_json.json") or "idol_schoid_json.json")),
+                star_catalog=StarCatalog(str(config.get("star_data_file", "star_data.json") or "star_data.json")),
             )
             if self.webui.start():
                 self.login = LoginFlow(self.db, self.webui)
