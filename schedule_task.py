@@ -1,15 +1,54 @@
 import asyncio
-from datetime import datetime, time
+from datetime import datetime, time, tzinfo
 from typing import Callable, Optional
 import threading
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover
+    ZoneInfo = None
+
+from astrbot.api import logger
+
+
+def parse_hhmm(value, default: time = time(8, 0)) -> time:
+    """把 "8:00" / "08:00" / "8点" / "8:30:15" 解析为 time，失败返回默认值"""
+    if isinstance(value, time):
+        return value
+    text = str(value or "").strip().replace("：", ":").replace("点", ":").replace("时", ":")
+    text = text.rstrip(":").strip()
+    if not text:
+        return default
+    try:
+        parts = [int(p) for p in text.split(":") if p.strip() != ""]
+        hour = parts[0]
+        minute = parts[1] if len(parts) > 1 else 0
+        second = parts[2] if len(parts) > 2 else 0
+        return time(hour, minute, second)
+    except (ValueError, IndexError):
+        return default
+
+
+def get_tz(name: str) -> Optional[tzinfo]:
+    """获取时区，失败返回 None（使用系统本地时区）"""
+    if not name or ZoneInfo is None:
+        return None
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        return None
 
 class ScheduleTask:
     """定时任务管理"""
     
-    def __init__(self):
+    def __init__(self, tz: Optional[tzinfo] = None):
         self.tasks: dict = {}
         self.running = False
         self.thread: Optional[threading.Thread] = None
+        self.tz = tz
+
+    def _now(self) -> datetime:
+        return datetime.now(self.tz) if self.tz else datetime.now()
     
     def add_daily_task(self, task_name: str, task_func: Callable, run_time: time):
         """添加每日定时任务
@@ -19,11 +58,14 @@ class ScheduleTask:
             task_func: 异步执行函数
             run_time: 执行时间 (HH:MM)
         """
+        now = self._now()
+        # 若添加任务时今天的执行时间已过，视为今天已执行，避免启动/重载插件时立刻触发一次
+        last_run = now if now.time() >= run_time else None
         self.tasks[task_name] = {
             'type': 'daily',
             'func': task_func,
             'time': run_time,
-            'last_run': None
+            'last_run': last_run
         }
     
     def add_interval_task(self, task_name: str, task_func: Callable, interval_seconds: int):
@@ -43,9 +85,9 @@ class ScheduleTask:
     
     async def _check_and_run_tasks(self):
         """检查并执行任务"""
-        now = datetime.now()
+        now = self._now()
         
-        for task_name, task_info in self.tasks.items():
+        for task_name, task_info in list(self.tasks.items()):
             try:
                 if task_info['type'] == 'daily':
                     run_time = task_info['time']
@@ -55,9 +97,9 @@ class ScheduleTask:
                         (task_info['last_run'] is None or 
                          task_info['last_run'].date() != now.date())):
                         
+                        task_info['last_run'] = now  # 先记录，防止任务异常时每秒重复触发
                         await task_info['func']()
-                        task_info['last_run'] = now
-                        print(f"Executed daily task: {task_name}")
+                        logger.info(f"Executed daily task: {task_name}")
                 
                 elif task_info['type'] == 'interval':
                     interval = task_info['interval']
@@ -66,41 +108,42 @@ class ScheduleTask:
                     if last_run is None:
                         await task_info['func']()
                         task_info['last_run'] = now
-                        print(f"Executed interval task: {task_name} (first run)")
+                        logger.info(f"Executed interval task: {task_name} (first run)")
                     else:
                         elapsed = (now - last_run).total_seconds()
                         if elapsed >= interval:
                             await task_info['func']()
                             task_info['last_run'] = now
-                            print(f"Executed interval task: {task_name}")
+                            logger.info(f"Executed interval task: {task_name}")
             
             except Exception as e:
-                print(f"Error executing task {task_name}: {e}")
+                logger.error(f"Error executing task {task_name}: {e}", exc_info=True)
     
     async def start(self):
         """启动任务调度器"""
         self.running = True
-        print("Task scheduler started")
+        logger.info("Task scheduler started")
         
         while self.running:
             try:
                 await self._check_and_run_tasks()
                 await asyncio.sleep(1)
             except Exception as e:
-                print(f"Error in task scheduler: {e}")
+                logger.error(f"Error in task scheduler: {e}", exc_info=True)
                 await asyncio.sleep(1)
     
     def stop(self):
         """停止任务调度器"""
         self.running = False
-        print("Task scheduler stopped")
+        logger.info("Task scheduler stopped")
 
 class WifeLotterySchedule:
     """老婆抽奖的定时任务管理"""
     
-    def __init__(self, handler):
+    def __init__(self, handler, reset_time: time = time(8, 0), tz: Optional[tzinfo] = None):
         self.handler = handler
-        self.scheduler = ScheduleTask()
+        self.reset_time = reset_time
+        self.scheduler = ScheduleTask(tz)
         self._setup_tasks()
     
     def _setup_tasks(self):
@@ -109,7 +152,7 @@ class WifeLotterySchedule:
         self.scheduler.add_daily_task(
             'reset_daily',
             self._reset_daily,
-            time(0, 0)
+            self.reset_time
         )
         
         self.scheduler.add_interval_task(
@@ -119,19 +162,19 @@ class WifeLotterySchedule:
         )
     
     async def _reset_daily(self):
-        """重置每日数据"""
+        """每日重置：清除每日第一标记，重置所有人的冷却，每人重置后可连抽两次"""
         try:
-            self.handler.reset_daily()
-            print("Daily reset completed: cleared group updates and chances")
+            await asyncio.to_thread(self.handler.reset_daily)
+            logger.info(f"每日重置完成（重置时间 {self.reset_time.strftime('%H:%M')}）")
         except Exception as e:
-            print(f"Error in daily reset: {e}")
+            logger.error(f"Error in daily reset: {e}", exc_info=True)
     
     async def _check_lottery(self):
         """定期检查抽奖状态"""
         try:
-            print("Lottery status check completed")
+            logger.debug("Lottery status check completed")
         except Exception as e:
-            print(f"Error in lottery check: {e}")
+            logger.error(f"Error in lottery check: {e}", exc_info=True)
     
     async def start(self):
         """启动定时任务"""

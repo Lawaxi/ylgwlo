@@ -5,7 +5,7 @@ from typing import Dict, List
 import astrbot.api.message_components as Comp
 from astrbot.api import logger
 from .models import WifeRecord, UserWifeReport, UserMaxSenseReport, Wish
-from .utils import WifeUtil, Chance, RankUtil
+from .utils import WifeUtil, RankUtil
 
 
 class WifeHandler:
@@ -16,9 +16,9 @@ class WifeHandler:
         self.cfg = cfg
         
         self.last_time: Dict[int, int] = {}
+        self.burst_used: set = set()
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
-        self.star_in_birthday: List[str] = []
         
         try:
             wishes = self.db.get_all_wishes()
@@ -71,36 +71,35 @@ class WifeHandler:
                 ])
                 return
 
-            chance = Chance.get_user_chance(internal_user_id)
+            chance = self.db.get_entries(internal_user_id)
             first = False
             use_chance = False
             
             current_time = int(time.time())
             
-            if internal_user_id in self.last_time:
-                time_between = current_time - self.last_time[internal_user_id]
-                two_hours = 2 * 3600
-                
-                if time_between < two_hours:
-                    if chance > 0 and Chance.reduce(internal_user_id) != -1:
-                        chance -= 1
-                        use_chance = True
-                    else:
-                        wait_msg = WifeUtil.get_changing_time_bet(self.last_time[internal_user_id])
-                        yield event.chain_result([
-                            Comp.At(qq=user_id),
-                            Comp.Plain(f"\n{wait_msg}")
-                        ])
-                        return
+            last = self.last_time.get(internal_user_id)
+            two_hours = 2 * 3600
+            
+            if last is not None and current_time - last < two_hours:
+                if chance > 0 and self.db.consume_entry(internal_user_id):
+                    chance -= 1
+                    use_chance = True
                 else:
-                    self.last_time[internal_user_id] = current_time
+                    wait_msg = WifeUtil.get_changing_time_bet(last)
+                    yield event.chain_result([
+                        Comp.At(qq=user_id),
+                        Comp.Plain(f"\n{wait_msg}")
+                    ])
+                    return
+            elif last is None and internal_user_id not in self.burst_used:
+                self.burst_used.add(internal_user_id)
             else:
-                if group_id not in self.group_update:
-                    self.group_update.append(group_id)
-                    self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
-                    first = True
-                
-                self.last_time[internal_user_id] = current_time - 2 * 3600
+                self.last_time[internal_user_id] = current_time
+            
+            if group_id not in self.group_update:
+                self.group_update.append(group_id)
+                self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
+                first = True
             
             wife_obj = None
             if Wish.contains(internal_user_id):
@@ -178,10 +177,6 @@ class WifeHandler:
                 if max_sense_record:
                     hq_user_id = max_sense_record.get("qq")
             
-            birthday = wife_id in self.star_in_birthday
-            if birthday:
-                self.db.add_coins(internal_user_id, 20, 3, "在成员生日时抽中")
-            
             msg_parts = [
                 Comp.At(qq=user_id),
                 Comp.Plain(
@@ -212,7 +207,7 @@ class WifeHandler:
             if city:
                 msg_parts.append(Comp.Plain(f"\n城市：{city}"))
 
-            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time[internal_user_id])}"))
+            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time.get(internal_user_id, 0))}"))
             
             if chance > 0 or use_chance:
                 if use_chance:
@@ -234,9 +229,7 @@ class WifeHandler:
             
             if wish_msg:
                 msg_parts.append(Comp.Plain(wish_msg))
-            
-            if birthday:
-                msg_parts.append(Comp.Plain(f"\n{self._get_msg('birthdayMsg', '生日当天抽中成员，coins+20')}"))
+           
             
             yield event.chain_result(msg_parts)
         
@@ -430,17 +423,9 @@ class WifeHandler:
     
     def reset_daily(self):
         self.group_update.clear()
-        Chance.reset_all()
+        self.last_time.clear()
+        self.burst_used.clear()
     
     def reset_user(self, user_id: int):
-        if user_id in self.last_time:
-            del self.last_time[user_id]
-    
-    def reset_birthday_list(self):
-        self.star_in_birthday.clear()
-    
-    def is_in_birthday(self, star: Dict, today: str) -> bool:
-        if star.get("birthday") == today:
-            self.star_in_birthday.append(str(star.get("id", "")))
-            return True
-        return False
+        self.last_time.pop(user_id, None)
+        self.burst_used.discard(user_id)
