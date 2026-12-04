@@ -98,6 +98,8 @@
   .rg .arrow { color: var(--muted); width: 14px; display: inline-block; }
   .rg small { color: var(--muted); font-weight: 400; }
   .gpanel { flex: 0 0 100%; width: 100%; margin: 4px 0 10px; }
+  /* 背包成员排序：地区标题和该地区卡片网格都跨越外层网格整行 */
+#grid > .rg, #grid > .gpanel { grid-column: 1 / -1; min-width: 0; }
   .gtitle { margin: 14px 2px 10px; font-weight: 600; }
   .gtitle small { color: var(--muted); font-weight: 400; margin-left: 6px; }
   .search {
@@ -141,6 +143,8 @@
   }
   .subs { display: flex; gap: 8px; margin: 0 0 10px; }
   .subs .chip { padding: 3px 12px; font-size: 13px; }
+  .idol-sort { display: flex; gap: 8px; margin: 0 0 10px; }
+  .idol-sort .chip { padding: 3px 12px; font-size: 13px; }
   /* 市场 */
   .mtitle { margin: 6px 2px 8px; font-size: 15px; font-weight: 600; }
   .mtitle:not(:first-child) { margin-top: 20px; }
@@ -195,6 +199,10 @@
         <h2>我的卡牌 <span id="count" style="color:var(--muted);font-weight:400"></span></h2>
         <button id="selLow" class="ghost" disabled>一键选中未带走</button>
         <button id="clear" class="ghost" disabled>取消选择</button>
+      </div>
+      <div id="idolSort" class="idol-sort" hidden>
+        <button id="sortSense" class="chip on">情愫模式</button>
+        <button id="sortMember" class="chip">成员模式</button>
       </div>
       <div id="grid" class="grid"></div>
       <div id="empty" class="empty" hidden>还没有卡牌，去群里抽几个老婆吧~</div>
@@ -255,6 +263,7 @@
 
   var page = '48';                                  // 当前页：'48' | 'idol' | 'market'
   var mode = 'bag';                                 // 背包 / 图鉴：全局一个，切换 48 / 地偶页签时不变（bag 背包 / book 图鉴）
+  var idolBagSort = 'sense';                        // 地偶背包：sense 情愫排序 / member 成员排序
   var sub48 = 'period';                             // 48 图鉴的分类方式：'period' 按期数 / 'team' 按团
   var state = null;                                 // /state：顶部金币等 + 48 背包
   var books = { '48': null, 'idol': null };         // 图鉴数据（/star48、/idol），用到时才加载
@@ -339,7 +348,13 @@
     idolIdx = {};
     var b = books.idol;
     if (!b || !b.regions) return;
-    b.regions.forEach(function (rg) { rg.groups.forEach(function (g) { g.members.forEach(function (m) { idolIdx[m.id] = m; }); }); });
+    b.regions.forEach(function (rg, ri) {
+      rg.groups.forEach(function (g) {
+        g.members.forEach(function (m) {
+          idolIdx[m.id] = { name: m.name, img: m.img, region: rg.name || '未分类', regionIndex: ri };
+        });
+      });
+    });
   }
   function setLockedLocal(kind, id, val) {
     if (kind === '48' && state) state.cards.forEach(function (c) { if (c.id === id) c.locked = val; });
@@ -382,18 +397,22 @@
     }
     return d;
   }
-  function setLock(kind, id, lock) {
-    call('lock', { kind: kind, id: id, lock: lock }).then(function (d) {
-      if (d.ok) {
-        setLockedLocal(kind, id, d.locked);
-        renderBody();
-      } else {
-        toast(d.error || '操作失败');
-        if (kind === 'idol') loadBook('idol'); else { load(); if (books['48']) { books['48'] = null; if (mode === 'book') loadBook('48'); } }
-      }
-    }).catch(function () { toast('网络错误'); });
-  }
-
+    function setLock(kind, id, lock) {
+      call('lock', { kind: kind, id: id, lock: lock }).then(function (d) {
+        if (d.ok) {
+          setLockedLocal(kind, id, d.locked);
+          if (d.locked) {
+            selected.delete(id);
+            syncRequestTarget();
+          }
+          renderBody();
+          renderDock();
+        } else {
+          toast(d.error || '操作失败');
+          if (kind === 'idol') loadBook('idol'); else { load(); if (books['48']) { books['48'] = null; if (mode === 'book') loadBook('48'); } }
+        }
+      }).catch(function () { toast('网络错误'); });
+    }
   /* ---------- 背包 ---------- */
   function bagItems() {
     var items = [];
@@ -401,22 +420,56 @@
       if (state) state.cards.forEach(function (c) {
         items.push({ id: c.id, wid: c.wife_id, name: c.name, img: '../img/' + encodeURIComponent(c.wife_id), sense: c.sense, locked: c.locked });
       });
+      items.sort(function (a, b) { return b.sense - a.sense || a.name.localeCompare(b.name, 'zh-Hans-CN'); });
     } else {
       var b = books.idol;
       if (b && b.cards) Object.keys(b.cards).forEach(function (wid) {
-        var m = idolIdx[wid] || { name: wid, img: '' };
-        b.cards[wid].forEach(function (c) { items.push({ id: c.id, wid: wid, name: m.name, img: m.img, sense: c.sense, locked: c.locked }); });
+        var m = idolIdx[wid] || { name: wid, img: '', region: '未分类', regionIndex: 9999 };
+        b.cards[wid].forEach(function (c) {
+          items.push({ id: c.id, wid: wid, name: m.name, img: m.img, sense: c.sense, locked: c.locked,
+            region: m.region, regionIndex: m.regionIndex });
+        });
       });
+      if (idolBagSort === 'sense') {
+        items.sort(function (a, b) { return b.sense - a.sense || a.name.localeCompare(b.name, 'zh-Hans-CN'); });
+      } else {
+        items.sort(function (a, b) {
+          return a.regionIndex - b.regionIndex ||
+            a.name.localeCompare(b.name, 'zh-Hans-CN') ||
+            b.sense - a.sense ||
+            a.id - b.id;
+        });
+      }
     }
-    items.sort(function (a, b) { return b.sense - a.sense || a.name.localeCompare(b.name, 'zh-Hans-CN'); });
     return items;
   }
   function renderBag() {
     var items = bagItems();
     var grid = $('grid'); grid.textContent = '';
-    items.forEach(function (it) {
-      grid.appendChild(makeCard({ square: square(), img: it.img, name: it.name, sense: it.sense, id: it.id, locked: it.locked, kind: page, wid: it.wid }));
-    });
+    $('idolSort').hidden = !(page === 'idol' && mode === 'bag');
+    $('sortSense').classList.toggle('on', idolBagSort === 'sense');
+    $('sortMember').classList.toggle('on', idolBagSort === 'member');
+
+    if (page === 'idol' && idolBagSort === 'member') {
+      var currentRegion = null, regionGrid = null;
+      items.forEach(function (it) {
+        if (it.region !== currentRegion) {
+          currentRegion = it.region;
+          var heading = el('div', 'rg');
+          heading.style.cursor = 'default';
+          heading.appendChild(el('span', 'arrow', '▾'));
+          heading.appendChild(el('span', '', currentRegion));
+          grid.appendChild(heading);
+          regionGrid = el('div', 'grid gpanel');
+          grid.appendChild(regionGrid);
+        }
+        regionGrid.appendChild(makeCard({ square: square(), img: it.img, name: it.name, sense: it.sense, id: it.id, locked: it.locked, kind: page, wid: it.wid }));
+      });
+    } else {
+      items.forEach(function (it) {
+        grid.appendChild(makeCard({ square: square(), img: it.img, name: it.name, sense: it.sense, id: it.id, locked: it.locked, kind: page, wid: it.wid }));
+      });
+    }
     var ready = page === '48' ? !!state : !!books.idol;
     $('count').textContent = items.length ? '(' + items.length + ')' : '';
     $('empty').textContent = ready ? '还没有卡牌，去群里抽几个老婆吧~' : '加载中…';
@@ -756,6 +809,14 @@
   $('tabMarket').onclick = function () { setPage('market'); };
   $('mBag').onclick = function () { setMode('bag'); };
   $('mBook').onclick = function () { setMode('book'); };
+  $('sortSense').onclick = function () {
+    if (idolBagSort === 'sense') return;
+    idolBagSort = 'sense'; renderBag();
+  };
+  $('sortMember').onclick = function () {
+    if (idolBagSort === 'member') return;
+    idolBagSort = 'member'; renderBag();
+  };
   var touchX = null;                                         // 在滑块上左右滑动也可切换
   $('mode').addEventListener('touchstart', function (e) { touchX = e.touches[0].clientX; });
   $('mode').addEventListener('touchend', function (e) {
