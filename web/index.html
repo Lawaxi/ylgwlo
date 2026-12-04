@@ -15,6 +15,7 @@
     :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }   /* 否则 .subs / .chips 等设了 display 的元素会无视 hidden */
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -70,8 +71,7 @@
     display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer;
     background: rgba(0,0,0,.45); color: #fff;
   }
-  .lock.on { background: var(--orange); }
-  .lock.sysl { background: rgba(0,0,0,.65); cursor: not-allowed; }
+  .lock.on .lock.sysl { background: rgba(0,0,0,.65); cursor: not-allowed; }
   .c.ghost .ph img { filter: grayscale(1) opacity(.4); }
   .c.ghost .n { color: var(--muted); }
   .c.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
@@ -106,7 +106,7 @@
   .search:focus { border-color: var(--accent); }
 
   .dock {
-    position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; background: var(--card); border-top: 1px solid var(--line);
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); display: none;
   }
   .dock.on { display: block; }
@@ -115,7 +115,7 @@
   .dock .t b { color: var(--orange); font-size: 17px; }
   .toast {
     position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
-    padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9;
+    padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2000;
   }
   .toast.on { opacity: 1; }
 
@@ -134,12 +134,16 @@
     background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
   }
   .mode button.on { color: #fff; }
+  .fatal {
+    margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px;
+    text-align: center; color: var(--text);
+  }
   .subs { display: flex; gap: 8px; margin: 0 0 10px; }
   .subs .chip { padding: 3px 12px; font-size: 13px; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="app">
   <div class="top">
     <div class="uid"><small>UID</small><span id="uid">-</span></div>
     <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
@@ -186,6 +190,8 @@
   </div>
 </div>
 
+<div class="wrap"><div id="fatal" class="fatal" hidden></div></div>
+
 <div id="dock" class="dock">
   <div class="in">
     <div class="t">已选 <span id="k">0</span> 张，将获得 <b id="gain">0.0</b> 金币</div>
@@ -204,7 +210,7 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var page = '48';                                  // 当前页：'48' | 'idol'
-  var modes = { '48': 'bag', 'idol': 'book' };      // 每页各自的模式：bag 背包 / book 图鉴
+  var mode = 'bag';                                 // 背包 / 图鉴：全局一个，切换 48 / 地偶页签时不变（bag 背包 / book 图鉴）
   var sub48 = 'period';                             // 48 图鉴的分类方式：'period' 按期数 / 'team' 按团
   var state = null;                                 // /state：顶部金币等 + 48 背包
   var books = { '48': null, 'idol': null };         // 图鉴数据（/star48、/idol），用到时才加载
@@ -226,7 +232,16 @@
   }
   function call(path, body) {
     var opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-    return fetch('../api/' + token + '/' + path, opt).then(function (r) { return r.json(); });
+    return fetch('../api/' + token + '/' + path, opt).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.invalid) showFatal(d.error);          // 链接失效（例如机器人重启后）：显示提示卡片
+      return d;
+    });
+  }
+  function showFatal(msg) {
+    $('app').hidden = true;
+    $('dock').hidden = true;
+    var f = $('fatal'); f.hidden = false;
+    f.textContent = (msg || '加载失败') + '，请重新私聊机器人获取兑换链接';
   }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -273,7 +288,8 @@
     // opt: {square, img, name, sense(null=未抽到), id, locked, kind}
     var ghost = opt.sense === null;
     var sys = !ghost && opt.locked === 2;        // 系统锁定：不可兑换、用户不能改锁
-    var d = el('div', 'c' + (opt.square ? ' sq' : '') + (ghost ? ' ghost' : '') + (sys ? ' sys' : '') +
+    var locked = !ghost && !!opt.locked;
+	var d = el('div', 'c' + (opt.square ? ' sq' : '') + (ghost ? ' ghost' : '') + (sys ? ' sys' : '') +
       (!ghost && opt.sense >= threshold() ? ' hi' : '') + (!ghost && selected.has(opt.id) ? ' sel' : ''));
     var ph = el('div', 'ph');
     var img = el('img'); img.alt = ''; img.loading = 'lazy';
@@ -287,15 +303,15 @@
     d.appendChild(ph); d.appendChild(meta);
     if (!ghost) {
       // 右上角小锁：默认打开；点击上锁(1)，再点解锁(0)；系统锁定(2)不可点击
-      var lk = el('span', 'lock' + (opt.locked ? ' on' : '') + (sys ? ' sysl' : ''));
-      lk.appendChild(el('i', 'fa-solid ' + (opt.locked ? 'fa-lock' : 'fa-lock-open')));
-      lk.title = sys ? '系统锁定，不可修改' : (opt.locked ? '已上锁，点击解锁' : '点击上锁');
+      var lk = el('span', 'lock' + (locked  ? ' on' : '') + (sys ? ' sysl' : ''));
+      lk.appendChild(el('i', 'fa-solid ' + (locked  ? 'fa-lock' : 'fa-lock-open')));
+      lk.title = sys ? '系统锁定，不可修改' : (locked  ? '已上锁，点击解锁' : '点击上锁');
       lk.onclick = function (ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();   // 不触发选中
-        if (!sys) setLock(opt.kind, opt.id, !opt.locked);
+        if (!sys) setLock(opt.kind, opt.id, !locked );
       };
       d.appendChild(lk);
-      if (!sys) d.onclick = function () { toggle(opt.id); };  // 未抽到、系统锁定的卡不能选中
+      if (!locked) d.onclick = function () { toggle(opt.id); };  // 未抽到、系统锁定的卡不能选中
     }
     return d;
   }
@@ -306,7 +322,7 @@
         renderBody();
       } else {
         toast(d.error || '操作失败');
-        if (kind === 'idol') loadBook('idol'); else { load(); if (books['48']) { books['48'] = null; if (modes['48'] === 'book') loadBook('48'); } }
+        if (kind === 'idol') loadBook('idol'); else { load(); if (books['48']) { books['48'] = null; if (mode === 'book') loadBook('48'); } }
       }
     }).catch(function () { toast('网络错误'); });
   }
@@ -454,13 +470,13 @@
   }
 
   /* ---------- 总渲染 ---------- */
-  function renderBody() { if (modes[page] === 'bag') renderBag(); else renderBookCards(); }
+  function renderBody() { if (mode === 'bag') renderBag(); else renderBookCards(); }
   function renderDock() {
     $('k').textContent = selected.size;
     $('gain').textContent = gainOf();
     $('dock').classList.toggle('on', selected.size > 0);
     $('redeem').disabled = busy || selected.size === 0;
-    if (modes[page] === 'bag') $('clear').disabled = selected.size === 0;
+    if (mode === 'bag') $('clear').disabled = selected.size === 0;
   }
   function renderTop() {
     $('uid').textContent = state.uid;
@@ -470,7 +486,7 @@
     $('exch').disabled = busy || parseFloat(state.coins) < state.entry_cost;
   }
   function renderModeUI() {
-    var m = modes[page];
+    var m = mode;
     $('tab48').classList.toggle('on', page === '48');
     $('tabIdol').classList.toggle('on', page === 'idol');
     $('panel').classList.toggle('second', page === 'idol');
@@ -483,7 +499,7 @@
   }
   function renderMain() {
     renderModeUI();
-    var m = modes[page];
+    var m = mode;
     $('bag').hidden = m !== 'bag';
     $('cat').hidden = m !== 'book';
     if (m === 'bag') renderBag(); else { renderBookTags(); renderBookCards(); }
@@ -511,8 +527,8 @@
     }).catch(function () { toast('网络错误'); });
   }
   function ensureData() {
-    if (page === 'idol' && !books.idol) loadBook('idol');
-    if (page === '48' && modes['48'] === 'book' && !books['48']) loadBook('48');
+    if (page === 'idol' && !books.idol) loadBook('idol');            // 地偶背包 / 图鉴都需要这份数据
+    if (page === '48' && mode === 'book' && !books['48']) loadBook('48');
   }
   function resetView() {
     selected.clear();
@@ -523,8 +539,8 @@
     page = p; resetView(); renderMain(); ensureData();
   }
   function setMode(m) {
-    if (modes[page] === m) return;
-    modes[page] = m; resetView(); renderMain(); ensureData();
+    if (mode === m) return;
+    mode = m; resetView(); renderMain(); ensureData();
   }
   function setSub(x) {
     if (sub48 === x) return;
@@ -578,7 +594,7 @@
     busy = true; renderTop(); renderDock();
     function refreshBooks() {
       if (kind === 'idol') loadBook('idol');
-      else { books['48'] = null; if (modes['48'] === 'book') loadBook('48'); }
+      else { books['48'] = null; if (mode === 'book') loadBook('48'); }
     }
     call('redeem', { kind: kind, ids: Array.from(selected) }).then(function (d) {
       busy = false;
@@ -596,7 +612,7 @@
 
   function load() {
     return call('state').then(function (d) {
-      if (!d.ok) { document.body.textContent = d.error || '加载失败'; document.body.style.textAlign = 'center'; document.body.style.paddingTop = '60px'; return; }
+      if (!d.ok) { if (!d.invalid) showFatal(d.error); return; }
       applyState(d);
     }).catch(function () { toast('网络错误'); });
   }

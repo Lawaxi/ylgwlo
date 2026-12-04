@@ -254,13 +254,17 @@ def _make_handler(webui: WebUI):
                 parts = [p for p in urlsplit(self.path).path.split("/") if p]
                 if len(parts) == 2 and parts[0] == "w":
                     if self._user_from_token(parts[1]) is None:
-                        return self._text(404, "链接无效或已失效，请重新私聊机器人获取")
+                        try:
+                            page = (WEB_DIR / "invalid.html").read_bytes()
+                        except OSError:
+                            return self._text(404, "链接无效或已失效，请重新私聊机器人获取")
+                        return self._send(404, page, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
                     html = (WEB_DIR / "index.html").read_bytes()
                     return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
                 if len(parts) == 3 and parts[0] == "api" and parts[2] == "state":
                     uid = self._user_from_token(parts[1])
                     if uid is None:
-                        return self._json(404, {"ok": False, "error": "链接无效或已失效"})
+                        return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                     state = webui.build_state(uid)
                     if state is None:
                         return self._json(404, {"ok": False, "error": "账号不存在"})
@@ -268,12 +272,12 @@ def _make_handler(webui: WebUI):
                 if len(parts) == 3 and parts[0] == "api" and parts[2] == "idol":
                     uid = self._user_from_token(parts[1])
                     if uid is None:
-                        return self._json(404, {"ok": False, "error": "链接无效或已失效"})
+                        return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                     return self._json(200, webui.build_idol_view(uid))
                 if len(parts) == 3 and parts[0] == "api" and parts[2] == "star48":
                     uid = self._user_from_token(parts[1])
                     if uid is None:
-                        return self._json(404, {"ok": False, "error": "链接无效或已失效"})
+                        return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                     by = (parse_qs(urlsplit(self.path).query).get("by") or ["period"])[0]
                     return self._json(200, webui.build_star48_view(uid, by))
                 if len(parts) == 2 and parts[0] == "static" and parts[1] in STATIC_FILES:
@@ -296,7 +300,7 @@ def _make_handler(webui: WebUI):
                     return self._text(404, "Not Found")
                 uid = self._user_from_token(parts[1])
                 if uid is None:
-                    return self._json(404, {"ok": False, "error": "链接无效或已失效"})
+                    return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > 64 * 1024:
                     return self._json(413, {"ok": False, "error": "请求过大"})

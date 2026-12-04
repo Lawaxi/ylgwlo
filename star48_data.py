@@ -23,13 +23,16 @@ FALLBACK_STYLE = "background:#BBB;color:#1f2430"
 
 
 def team_label(g: str, t: str) -> str:
-    """团名 = g + "48 Team " + t；g 为 IDFT 时固定为 "IDOLS Ft"（不加 48、不看 t）"""
     g, t = (g or "").strip(), (t or "").strip()
-    if g.upper() == "IDFT":
+    if t in {"SNH48", "GNZ48", "BEJ48", "CKG48", "CGT48"} or not g:
+        return t or "未知团体"
+    if g == "明星殿堂":
+        return g
+    if g == "IDFT":
         return "IDOLS Ft"
-    if not g:
-        return "未知团体"
-    return f"{g}48 Team {t}" if t else f"{g}48"
+    teams = {"SII", "NII", "HII", "X", "XII", "Ft", "G", "NIII",
+             "Z", "B", "E", "J", "C", "K", "SIII", "HIII", "CII", "GII"}
+    return f"{g}48 Team {t}" if t in teams else f"{g}48 {t}"
 
 
 class StarCatalog:
