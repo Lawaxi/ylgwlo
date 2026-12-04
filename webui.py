@@ -17,7 +17,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from astrbot.api import logger
 
-from .database import RedeemBlocked
+from .database import (
+    CARD_TYPES, KIND_OF_TYPE, ST_REQ_CANCEL, ST_REQ_DONE, ST_REQ_OPEN, MarketError, RedeemBlocked,
+)
 
 WEB_DIR = Path(__file__).parent / "web"
 STATIC_FILES = {
@@ -32,6 +34,9 @@ IMAGE_HEADERS = {
     "Referer": "https://www.snh48.com/",
 }
 MAX_REDEEM_PER_REQUEST = 500
+MAX_PRICE = Decimal("99999999.9")
+MARKET_ACTIONS = ("sell", "cancel_sell", "buy", "request", "cancel_request",
+                  "respond", "cancel_response", "accept", "reject")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{16,128}$")
 
 
@@ -189,6 +194,132 @@ class WebUI:
             return 404, {"ok": False, "error": "卡牌不存在或已兑换"}
         return 200, {"ok": True, "locked": 1 if lock else 0}
 
+    # ---------------- 市场 ----------------
+
+    def _card_info(self, card_type: int, wife_id: str, fallback_name: Optional[str] = None) -> Tuple[str, str]:
+        """成员名字与头像：地偶取 idol_schoid_json.json 的头像；48 的头像页面按成员 id 走 /img/"""
+        name, img = fallback_name or str(wife_id), ""
+        cat = self.catalog if int(card_type) == 1 else self.star_catalog
+        m = cat.lookup(wife_id) if cat is not None else None
+        if m:
+            name = m.get("name") or name
+            img = m.get("img", "") if int(card_type) == 1 else ""
+        return name, img
+
+    def _check_card_exists(self, kind: str, wife_id: str) -> bool:
+        cat = self.catalog if kind == "idol" else self.star_catalog
+        return cat is None or cat.lookup(wife_id) is not None
+
+    @staticmethod
+    def parse_price(value: Any) -> Decimal:
+        """价格：大于 0、最多一位小数"""
+        if isinstance(value, bool) or value is None:
+            raise MarketError("请输入有效的价格")
+        try:
+            price = Decimal(str(value).strip())
+        except Exception:
+            raise MarketError("请输入有效的价格")
+        if not price.is_finite() or price <= 0 or price > MAX_PRICE:
+            raise MarketError("价格需大于 0")
+        if price != price.quantize(Decimal("0.1")):
+            raise MarketError("价格最多保留一位小数")
+        return price.quantize(Decimal("0.1"))
+
+    @staticmethod
+    def _as_int(value: Any) -> int:
+        if isinstance(value, bool):
+            raise MarketError("参数错误")
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.isdigit() and len(value) < 12:
+            return int(value)
+        raise MarketError("参数错误")
+
+    @staticmethod
+    def _uid(user_id: int) -> str:
+        return f"{int(user_id):05d}"
+
+    def build_market(self, user_id: int) -> Dict[str, Any]:
+        """当前群里所有「出售中」「求购中」的记录；不区分 48 和地偶，各自统一按显示名字排序"""
+        me = self.db.get_user(user_id)
+        if not me:
+            return {"ok": False, "error": "账号不存在"}
+        data = self.db.market_list(str(me["group_id"]))
+        sells, requests = [], []
+        for o in data["sells"]:
+            name, img = self._card_info(o["card_type"], o["wife_id"], o.get("wife_name"))
+            sells.append({"id": int(o["id"]), "card_type": int(o["card_type"]), "wife_id": str(o["wife_id"]),
+                          "name": name, "img": img, "sense": int(o["sense"]), "price": fmt_coins(o["price"]),
+                          "user": self._uid(o["user_id"]), "mine": int(o["user_id"]) == user_id})
+        for o in data["requests"]:
+            name, img = self._card_info(o["card_type"], o["wife_id"])
+            requests.append({"id": int(o["id"]), "card_type": int(o["card_type"]), "wife_id": str(o["wife_id"]),
+                             "name": name, "img": img, "price": fmt_coins(o["price"]),
+                             "user": self._uid(o["user_id"]), "mine": int(o["user_id"]) == user_id})
+        sells.sort(key=lambda x: (x["name"], x["id"]))
+        requests.sort(key=lambda x: (x["name"], x["id"]))
+        return {"ok": True, "uid": self._uid(user_id), "threshold": self.threshold, "sells": sells, "requests": requests}
+
+    def build_request_view(self, user_id: int, request_id: int) -> Tuple[int, Dict[str, Any]]:
+        """求购详情页：被求购的卡、求购者、价格，以及当前所有回应"""
+        order = self.db.get_order(request_id)
+        if not order or int(order["status"]) not in (ST_REQ_OPEN, ST_REQ_DONE, ST_REQ_CANCEL):
+            return 404, {"ok": False, "error": "该求购不存在"}
+        me = self.db.get_user(user_id)
+        if not me or str(me["group_id"]) != str(order["group_id"]):
+            return 403, {"ok": False, "error": "该求购不在您所在的群"}
+        name, img = self._card_info(order["card_type"], order["wife_id"])
+        status = {ST_REQ_OPEN: "open", ST_REQ_DONE: "done", ST_REQ_CANCEL: "cancelled"}[int(order["status"])]
+        responses = []
+        if status == "open":
+            for r in self.db.get_responses(request_id):
+                responses.append({"id": int(r["id"]), "user": self._uid(r["user_id"]), "mine": int(r["user_id"]) == user_id,
+                                  "sense": int(r["sense"])})
+        return 200, {
+            "ok": True, "threshold": self.threshold, "uid": self._uid(user_id),
+            "request": {"id": int(order["id"]), "card_type": int(order["card_type"]), "wife_id": str(order["wife_id"]),
+                        "name": name, "img": img, "price": fmt_coins(order["price"]), "status": status,
+                        "user": self._uid(order["user_id"]), "mine": int(order["user_id"]) == user_id},
+            "responses": responses,
+        }
+
+    def build_request_cards(self, user_id: int, request_id: int) -> Tuple[int, Dict[str, Any]]:
+        """回应求购时可选的卡：自己未兑换的同一成员的卡，情愫从高到低（不含系统锁定的）"""
+        code, view = self.build_request_view(user_id, request_id)
+        if code != 200:
+            return code, view
+        req = view["request"]
+        cards = self.db.get_cards_by_wife(user_id, KIND_OF_TYPE[req["card_type"]], req["wife_id"])
+        return 200, {"ok": True, "threshold": self.threshold, "request": req,
+                     "cards": [{"id": int(c["id"]), "sense": int(c["sense"]), "locked": int(c["locked"])} for c in cards]}
+
+    def market_action(self, user_id: int, action: str, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        try:
+            if action == "sell":
+                kind = str(body.get("kind", ""))
+                if kind not in KINDS:
+                    raise MarketError("参数错误")
+                self.db.sell_card(user_id, kind, self._as_int(body.get("id")), self.parse_price(body.get("price")))
+            elif action == "request":
+                kind, wid = str(body.get("kind", "")), str(body.get("wife_id", "")).strip()
+                if kind not in KINDS or not wid or len(wid) > 100:
+                    raise MarketError("参数错误")
+                if not self._check_card_exists(kind, wid):
+                    raise MarketError("没有这张卡牌")
+                self.db.create_request(user_id, kind, wid, self.parse_price(body.get("price")))
+            elif action == "respond":
+                self.db.respond_request(user_id, self._as_int(body.get("id")), self._as_int(body.get("record_id")))
+            elif action in MARKET_ACTIONS:
+                fn = {"cancel_sell": self.db.cancel_sell, "buy": self.db.buy_sale, "cancel_request": self.db.cancel_request,
+                      "cancel_response": self.db.cancel_response, "accept": self.db.accept_response,
+                      "reject": self.db.reject_response}[action]
+                fn(user_id, self._as_int(body.get("id")))
+            else:
+                return 404, {"ok": False, "error": "Not Found"}
+        except MarketError as e:
+            return 400, {"ok": False, "error": str(e)}
+        return 200, {"ok": True, "state": self.build_state(user_id)}
+
     def fetch_image(self, wife_id: str) -> Optional[Tuple[bytes, str]]:
         """代理拉取成员照片（源站需要 Referer），带内存缓存；失败返回 None"""
         now = time.time()
@@ -248,17 +379,37 @@ def _make_handler(webui: WebUI):
                 return None
             return webui.tokens.resolve(token)
 
+        def _invalid_page(self):
+            try:
+                page = (WEB_DIR / "invalid.html").read_bytes()
+            except OSError:
+                return self._text(404, "链接无效或已失效，请重新私聊机器人获取")
+            return self._send(404, page, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+
         # ---- routes ----
         def do_GET(self):
             try:
                 parts = [p for p in urlsplit(self.path).path.split("/") if p]
+                if len(parts) == 3 and parts[0] == "r" and parts[2].isdigit():
+                    if self._user_from_token(parts[1]) is None:
+                        return self._invalid_page()
+                    html = (WEB_DIR / "request.html").read_bytes()
+                    return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+                if len(parts) == 3 and parts[0] == "api" and parts[2] in ("market", "request", "request_cards"):
+                    uid = self._user_from_token(parts[1])
+                    if uid is None:
+                        return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
+                    if parts[2] == "market":
+                        return self._json(200, webui.build_market(uid))
+                    rid = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+                    if not rid.isdigit() or len(rid) > 11:
+                        return self._json(400, {"ok": False, "error": "参数错误"})
+                    build = webui.build_request_view if parts[2] == "request" else webui.build_request_cards
+                    code, data = build(uid, int(rid))
+                    return self._json(code, data)
                 if len(parts) == 2 and parts[0] == "w":
                     if self._user_from_token(parts[1]) is None:
-                        try:
-                            page = (WEB_DIR / "invalid.html").read_bytes()
-                        except OSError:
-                            return self._text(404, "链接无效或已失效，请重新私聊机器人获取")
-                        return self._send(404, page, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+                        return self._invalid_page()
                     html = (WEB_DIR / "index.html").read_bytes()
                     return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
                 if len(parts) == 3 and parts[0] == "api" and parts[2] == "state":
@@ -296,7 +447,7 @@ def _make_handler(webui: WebUI):
         def do_POST(self):
             try:
                 parts = [p for p in urlsplit(self.path).path.split("/") if p]
-                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem", "lock"):
+                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem", "lock") + MARKET_ACTIONS:
                     return self._text(404, "Not Found")
                 uid = self._user_from_token(parts[1])
                 if uid is None:
@@ -314,6 +465,8 @@ def _make_handler(webui: WebUI):
                     code, data = webui.exchange_entry(uid)
                 elif parts[2] == "lock":
                     code, data = webui.set_lock(uid, body)
+                elif parts[2] in MARKET_ACTIONS:
+                    code, data = webui.market_action(uid, parts[2], body)
                 else:
                     code, data = webui.redeem(uid, body.get("ids"), str(body.get("kind", "48")))
                 self._json(code, data)

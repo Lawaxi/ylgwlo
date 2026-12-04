@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>求购</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
+    --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb; --green: #22a35a; --red: #e5484d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 16px 14px 40px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  .back { display: inline-block; margin-bottom: 12px; color: var(--accent); text-decoration: none; font-weight: 600; }
+  .panel { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  button {
+    font: inherit; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer; background: var(--accent); color: #fff;
+  }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button.small { padding: 4px 12px; font-size: 13px; }
+  button.green { background: var(--green); }
+  button.red { background: var(--red); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* 卡片（与主页同款） */
+  .c {
+    position: relative; background: var(--card); border: 2px solid var(--gray); border-radius: 8px; overflow: hidden;
+  }
+  .c.hi { border-color: var(--orange); }
+  .c.pick { cursor: pointer; }
+  .c .ph { aspect-ratio: 3 / 4; background: var(--line); }
+  .c.sq .ph { aspect-ratio: 1 / 1; }
+  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .c .meta { padding: 5px 6px 6px; text-align: center; }
+  .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c .s { font-size: 12px; color: var(--muted); }
+  .c.hi .s { color: var(--orange); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .coin { width: 18px; height: 18px; vertical-align: -3px; margin-right: 4px; }
+
+  /* 上方：求购卡片 + [求购者、价格]，左右排版 */
+  .head { display: flex; gap: 16px; align-items: stretch; }
+  .head .card { width: 120px; flex: none; }
+  .head .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .info { margin-bottom: 10px; }
+  .info .lab { color: var(--muted); font-size: 13px; }
+  .info .val { font-size: 17px; font-weight: 600; }
+  .info .val.mine { color: var(--accent); }
+  .act { margin-top: auto; display: flex; justify-content: flex-end; gap: 8px; }
+  .notice { text-align: center; color: var(--muted); padding: 10px 0; }
+
+  /* 下方：回应列表 */
+  .stitle { font-weight: 600; margin-bottom: 10px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .item:first-of-type { border-top: 0; }
+  .item .card { width: 72px; flex: none; }
+  .item .who { flex: 1; min-width: 0; }
+  .item .who .u { font-weight: 600; }
+  .item .who .u.mine { color: var(--accent); }
+  .item .who .sub { color: var(--muted); font-size: 13px; }
+  .item .btns { display: flex; gap: 8px; flex: none; }
+  .empty { text-align: center; color: var(--muted); padding: 24px 0; }
+
+  .fatal { margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px; text-align: center; color: var(--text); }
+  .modal { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .modal .box { width: 100%; max-width: 520px; max-height: 80vh; overflow: auto; background: var(--card); border-radius: 12px; padding: 18px; }
+  .modal .mt { font-weight: 600; margin-bottom: 4px; }
+  .modal .mh { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .modal .row { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .toast {
+    position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
+    padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 4000;
+  }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <a id="back" class="back" href="#">← 返回</a>
+
+  <div class="panel head">
+    <div class="card" id="card"></div>
+    <div class="right">
+      <div class="info"><div class="lab">求购者</div><div class="val" id="who">-</div></div>
+      <div class="info"><div class="lab">价格</div><div class="val"><span id="price">-</span></div></div>
+      <div class="act">
+        <button id="cancelReq" class="ghost" hidden>取消求购</button>
+        <button id="respond" hidden>回应</button>
+      </div>
+    </div>
+  </div>
+  <div id="notice" class="notice" hidden></div>
+
+  <div class="panel" id="listPanel">
+    <div class="stitle">当前回应</div>
+    <div id="list"></div>
+    <div id="empty" class="empty">暂无回应</div>
+  </div>
+</div>
+
+<div class="wrap"><div id="fatal" class="fatal" hidden></div></div>
+
+<div id="modal" class="modal" hidden>
+  <div class="box">
+    <div class="mt">选择要回应的卡牌</div>
+    <div class="mh">按情愫从高到低，点击一张卡牌用它回应；对方同意后卡牌将交给求购者</div>
+    <div id="mgrid" class="grid"></div>
+    <div class="row"><button class="ghost" id="mClose">取消</button></div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  // 页面地址形如 /r/<token>/<求购id>：相对路径前缀都由这里推出，兼容反向代理带前缀的情况
+  var segs = location.pathname.split('/').filter(Boolean);
+  var reqId = segs.pop(), token = segs.pop();
+  var API = '../../api/' + token + '/';
+  var DEFAULT_AVATAR = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#d9dce3"/>' +
+    '<circle cx="150" cy="150" r="58" fill="#aeb4c1"/><path d="M40 400c0-82 49-132 110-132s110 50 110 132z" fill="#aeb4c1"/></svg>');
+  var $ = function (id) { return document.getElementById(id); };
+  var view = null, busy = false, toastTimer = null;
+
+  $('back').href = '../../w/' + token + '#market';       // 返回主页（/w/<token>），回到「市场」
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2200);
+  }
+  function showFatal(msg) {
+    $('app').hidden = true; $('modal').hidden = true;
+    var f = $('fatal'); f.hidden = false;
+    f.textContent = (msg || '加载失败') + '，请重新私聊机器人获取兑换链接';
+  }
+  function call(path, body) {
+    var opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    return fetch(API + path, opt).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.invalid) showFatal(d.error);
+      return d;
+    });
+  }
+  function coinPrice(v) {
+    var s = el('span');
+    var c = el('img', 'coin'); c.alt = ''; c.src = '../../static/primogem.webp';
+    s.appendChild(c); s.appendChild(document.createTextNode(v));
+    return s;
+  }
+
+  // 卡片：与主页相同的样式；sense 为 null 表示求购的（未拥有）卡，灰色边框
+  function makeCard(req, sense, pick) {
+    var hi = sense !== null && sense >= view.threshold;
+    var d = el('div', 'c' + (req.card_type === 1 ? ' sq' : '') + (hi ? ' hi' : '') + (pick ? ' pick' : ''));
+    var ph = el('div', 'ph');
+    var img = el('img'); img.alt = ''; img.setAttribute('referrerpolicy', 'no-referrer');
+    img.onerror = function () { img.onerror = null; img.src = DEFAULT_AVATAR; };
+    img.src = (req.card_type === 1 ? req.img : '../../img/' + encodeURIComponent(req.wife_id)) || DEFAULT_AVATAR;
+    ph.appendChild(img);
+    var meta = el('div', 'meta');
+    meta.appendChild(el('div', 'n', req.name));
+    if (sense !== null) meta.appendChild(el('div', 's', '情愫 ' + sense + '%'));
+    d.appendChild(ph); d.appendChild(meta);
+    return d;
+  }
+
+  function act(action, body, okMsg) {
+    if (busy) return;
+    busy = true;
+    return call(action, body).then(function (d) {
+      busy = false;
+      if (d.ok) toast(okMsg); else toast(d.error || '操作失败');
+      load();
+    }).catch(function () { busy = false; toast('网络错误'); });
+  }
+
+  function render() {
+    var r = view.request, open = r.status === 'open';
+    $('card').textContent = ''; $('card').appendChild(makeCard(r, null, false));
+    $('who').textContent = r.mine ? '您的求购' : r.user;
+    $('who').className = 'val' + (r.mine ? ' mine' : '');
+    $('price').textContent = ''; $('price').appendChild(coinPrice(r.price));
+    $('respond').hidden = !(open && !r.mine);
+    $('cancelReq').hidden = !(open && r.mine);
+    $('notice').hidden = open;
+    $('notice').textContent = r.status === 'done' ? '该求购已完成' : '该求购已取消';
+    $('listPanel').hidden = !open;
+
+    var list = $('list'); list.textContent = '';
+    view.responses.forEach(function (x) {
+      var it = el('div', 'item');
+      var cw = el('div', 'card'); cw.appendChild(makeCard(r, x.sense, false));
+      var who = el('div', 'who');
+      who.appendChild(el('div', 'u' + (x.mine ? ' mine' : ''), x.mine ? '您的回应' : x.user));
+      who.appendChild(el('div', 'sub', '情愫 ' + x.sense + '%'));
+      var btns = el('div', 'btns');
+      if (r.mine) {                                  // 只有求购者看得到「同意 / 拒绝」
+        var ok = el('button', 'small green', '同意');
+        ok.onclick = function () {
+          if (confirm('同意后，您预付的 ' + r.price + ' 金币将付给回应者，并换取这张情愫 ' + x.sense + '% 的「' + r.name + '」，确认吗？'))
+            act('accept', { id: x.id }, '已同意，卡牌已加入背包');
+        };
+        var no = el('button', 'small red', '拒绝');
+        no.onclick = function () { if (confirm('确认拒绝这条回应？')) act('reject', { id: x.id }, '已拒绝'); };
+        btns.appendChild(ok); btns.appendChild(no);
+      } else if (x.mine) {                           // 回应者可以取消自己的回应
+        var cancel = el('button', 'small ghost', '取消回应');
+        cancel.onclick = function () { if (confirm('确认取消这条回应？卡牌会放回您的背包。')) act('cancel_response', { id: x.id }, '已取消回应'); };
+        btns.appendChild(cancel);
+      }
+      it.appendChild(cw); it.appendChild(who); it.appendChild(btns);
+      list.appendChild(it);
+    });
+    $('empty').hidden = view.responses.length > 0;
+  }
+
+  function load() {
+    return call('request?id=' + encodeURIComponent(reqId)).then(function (d) {
+      if (!d.ok) { if (!d.invalid) showFatal(d.error); return; }
+      view = d; render();
+    }).catch(function () { toast('网络错误'); });
+  }
+
+  // 回应：检验自己是否有这张卡，有则弹出提示框，按情愫从高到低展示自己的同 id 卡
+  $('respond').onclick = function () {
+    if (busy || !view) return;
+    call('request_cards?id=' + encodeURIComponent(reqId)).then(function (d) {
+      if (!d.ok) { toast(d.error || '加载失败'); return; }
+      if (!d.cards.length) { toast('您没有这张卡'); return; }
+      var grid = $('mgrid'); grid.textContent = '';
+      d.cards.forEach(function (c) {
+        var card = makeCard(d.request, c.sense, true);
+        card.onclick = function () {
+          if (!confirm('确认用这张情愫 ' + c.sense + '% 的卡牌回应吗？回应期间这张卡会从您的背包中暂时取出。')) return;
+          $('modal').hidden = true;
+          act('respond', { id: Number(reqId), record_id: c.id }, '已回应，等待求购者确认');
+        };
+        grid.appendChild(card);
+      });
+      $('modal').hidden = false;
+    }).catch(function () { toast('网络错误'); });
+  };
+  $('mClose').onclick = function () { $('modal').hidden = true; };
+  $('cancelReq').onclick = function () {
+    if (confirm('确认取消这条求购？所有回应都会被退回，预付的金币也会退还给您。')) act('cancel_request', { id: Number(reqId) }, '已取消求购');
+  };
+
+  load();
+})();
+</script>
+</body>
+</html>

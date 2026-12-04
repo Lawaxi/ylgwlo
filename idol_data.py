@@ -95,6 +95,11 @@ class IdolCatalog:
             self._regions, self._index, self._mtime, self._error = regions, index, mtime, ""
             logger.info(f"【兑换】已加载地偶数据 {len(index)} 人，{len(regions)} 个地区")
 
+    def lookup(self, wid: str):
+        """按成员 id 取成员（{id, name, img}），找不到返回 None"""
+        self._load()
+        return self._index.get(str(wid))
+
     # ---------------- 视图 ----------------
 
     def view(self, records: List[Dict[str, Any]]) -> Dict[str, Any]:

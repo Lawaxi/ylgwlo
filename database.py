@@ -3,9 +3,13 @@
 不负责建库建表（由 ylgwlo 插件负责）；只在启动时幂等地补齐兑换需要的字段：
   users.entries            抽奖次数
   users.coins              金币，改为 DECIMAL(12,1) 支持一位小数
-  lottery_records.redeemed / idol_lottery_records.redeemed 卡牌是否已兑换
+  lottery_records.redeemed / idol_lottery_records.redeemed 卡牌是否已兑换（上架中、回应求购中的卡也记为 1）
+  lottery_records.from_market / idol_lottery_records.from_market 此卡是否是市场交易所得
+  market_orders            市场交易记录表（出售 / 求购 / 回应求购，无论是否完成）
 """
+import time
 import pymysql
+from contextlib import contextmanager
 from decimal import Decimal
 from dbutils.pooled_db import PooledDB
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -25,13 +29,51 @@ RECORD_TABLES = {
 LOCK_NONE, LOCK_USER, LOCK_SYSTEM = 0, 1, 2
 
 
+# ---------------- 市场 ----------------
+# card_type：0 = 48，1 = 地偶（市场表里用整数；代码里的 kind 仍是 "48" / "idol"）
+CARD_TYPES = {"48": 0, "idol": 1}
+KIND_OF_TYPE = {0: "48", 1: "idol"}
+
+# market_orders.status
+(ST_SELL_OPEN, ST_SELL_DONE, ST_SELL_CANCEL,          # 0 出售中 1 出售已完成 2 出售已取消
+ ST_REQ_OPEN, ST_REQ_DONE, ST_REQ_CANCEL,             # 3 求购中 4 求购已完成 5 求购已取消
+ ST_RESP_OPEN, ST_RESP_DONE, ST_RESP_REJECTED,        # 6 响应求购中 7 响应求购已完成 8 响应求购已被拒绝
+ ST_RESP_CANCEL) = range(10)                          # 9 响应求购已取消
+
+
+class MarketError(Exception):
+    """市场操作中的业务错误（消息可直接展示给用户）"""
+
+
 class RedeemBlocked(Exception):
     """所选卡牌中包含系统锁定（locked = 2）的卡牌，不允许兑换"""
+
+
+MARKET_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS market_orders (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    status TINYINT NOT NULL,
+    user_id INT NOT NULL,
+    group_id VARCHAR(64) NOT NULL,
+    card_type TINYINT NOT NULL,
+    wife_id VARCHAR(100) NOT NULL,
+    sense INT NULL DEFAULT NULL,
+    card_record_id INT NULL DEFAULT NULL,
+    request_id INT NULL DEFAULT NULL,
+    responder_id INT NULL DEFAULT NULL,
+    timestamp BIGINT NOT NULL,
+    price DECIMAL(12,1) NOT NULL,
+    KEY idx_group_status (group_id, status),
+    KEY idx_request (request_id),
+    KEY idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
 
 
 class Database:
     def __init__(self, config: Dict[str, Any]):
         self.config = config
+        self.tables_present = {k: True for k in RECORD_TABLES}
         self.pool = self._create_pool()
         self._ensure_schema()
 
@@ -119,10 +161,15 @@ class Database:
             coins_type = self._column_type('users', 'coins')
             if coins_type is not None and coins_type != 'decimal':
                 self._execute_update("ALTER TABLE users MODIFY COLUMN coins DECIMAL(12,1) NOT NULL DEFAULT 0")
+            self._execute_update(MARKET_TABLE_SQL)
+            self.tables_present = {}
             for kind, table in RECORD_TABLES.items():
-                if not self._table_exists(table):
+                self.tables_present[kind] = self._table_exists(table)
+                if not self.tables_present[kind]:
                     logger.warning(f"【兑换】数据库中没有 {table} 表（{kind} 卡牌），该部分将无法使用")
                     continue
+                if self._column_type(table, 'from_market') is None:
+                    self._execute_update(f"ALTER TABLE {table} ADD COLUMN from_market TINYINT(1) NOT NULL DEFAULT 0")
                 if self._column_type(table, 'redeemed') is None:
                     self._execute_update(f"ALTER TABLE {table} ADD COLUMN redeemed TINYINT(1) NOT NULL DEFAULT 0")
                 if self._column_type(table, 'locked') is None:
@@ -242,3 +289,280 @@ class Database:
         finally:
             cursor.close()
             conn.close()
+
+    # ====================== 市场 ======================
+    #
+    # market_orders 的字段含义：
+    #   status          见上面的 ST_*
+    #   user_id         这条记录的发起者（出售者 / 求购者 / 回应者）
+    #   card_type       0=48 1=地偶；wife_id 为 48 或地偶自己的成员 id
+    #   sense           出售、回应求购有值；求购为 NULL
+    #   card_record_id  出售：出售者原记录 id；回应求购：回应者原记录 id；已完成的求购：求购者新得到的记录 id
+    #   request_id      回应求购记录指向所回应的求购
+    #   responder_id    已完成的出售=购买者；已完成的求购=被同意的回应者；回应求购=同意/拒绝它的求购者
+    #   price           金币价格（出售价 / 求购价；回应求购记录的是所回应求购的价格）
+
+    @contextmanager
+    def _transaction(self):
+        """事务：正常退出提交，抛出异常（包括 MarketError）回滚并继续抛出"""
+        if not self.pool:
+            raise RuntimeError("【错误】数据库连接池未初始化，请检查数据库服务是否开启或配置是否正确！")
+        conn = self.pool.connection()
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        try:
+            cursor.execute("START TRANSACTION")
+            yield cursor
+            cursor.execute("COMMIT")
+        except BaseException:
+            try:
+                cursor.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+        finally:
+            cursor.close()
+            conn.close()
+
+    def _tbl(self, card_type: int) -> str:
+        return self._table(KIND_OF_TYPE[int(card_type)])
+
+    @staticmethod
+    def _one(cur) -> Optional[Dict[str, Any]]:
+        rows = cur.fetchall()
+        return rows[0] if rows else None
+
+    def _lock_order(self, cur, order_id: int) -> Optional[Dict[str, Any]]:
+        cur.execute("SELECT * FROM market_orders WHERE id = %s FOR UPDATE", (int(order_id),))
+        return self._one(cur)
+
+    def _user_row(self, cur, user_id: int) -> Dict[str, Any]:
+        cur.execute("SELECT id, group_id, coins FROM users WHERE id = %s", (user_id,))
+        row = self._one(cur)
+        if not row:
+            raise MarketError("账号不存在")
+        return row
+
+    @staticmethod
+    def _insert_order(cur, status, user_id, group_id, card_type, wife_id, sense, record_id, request_id, price) -> int:
+        cur.execute(
+            "INSERT INTO market_orders (status, user_id, group_id, card_type, wife_id, sense, card_record_id, "
+            "request_id, timestamp, price) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (status, user_id, str(group_id), int(card_type), str(wife_id), sense, record_id, request_id,
+             int(time.time()), str(price)),
+        )
+        return int(cur.lastrowid)
+
+    def _restore_card(self, cur, order: Dict[str, Any]):
+        """上架 / 回应求购时被占用（redeemed = 1）的原卡牌，取消或被拒绝时放回背包"""
+        cur.execute(f"UPDATE {self._tbl(order['card_type'])} SET redeemed = 0 WHERE id = %s", (order["card_record_id"],))
+
+    def _new_record(self, cur, card_type: int, user_id: int, group_id: str, src_record_id: int, sense: int, wife_id: str) -> int:
+        """给买家 / 求购者新增一条卡牌记录：格式与正常抽卡相同，最后一列 from_market = 1"""
+        table = self._tbl(card_type)
+        cur.execute(f"SELECT wife_name FROM {table} WHERE id = %s", (src_record_id,))
+        src = self._one(cur)
+        cur.execute(
+            f"INSERT INTO {table} (user_id, group_id, wife_id, wife_name, sense, is_wish, timestamp, from_market) "
+            f"VALUES (%s, %s, %s, %s, %s, 0, %s, 1)",
+            (user_id, str(group_id), str(wife_id), (src or {}).get("wife_name") or str(wife_id), int(sense), int(time.time())),
+        )
+        return int(cur.lastrowid)
+
+    @staticmethod
+    def _pay(cur, payer: int, payee: int, price):
+        cur.execute("UPDATE users SET coins = coins - %s WHERE id = %s AND coins >= %s", (str(price), payer, str(price)))
+        if cur.rowcount == 0:
+            raise MarketError("金币不足")
+        cur.execute("UPDATE users SET coins = coins + %s WHERE id = %s", (str(price), payee))
+
+    @staticmethod
+    def _credit(cur, user_id: int, amount):
+        cur.execute("UPDATE users SET coins = coins + %s WHERE id = %s", (str(amount), user_id))
+
+    def _close_responses(self, cur, request_id: int, requester_id: int, skip_id: Optional[int] = None):
+        """求购结束（完成 / 取消）时，其余仍在等待的回应一律视为被拒绝，并把回应者的卡放回背包"""
+        cur.execute("SELECT * FROM market_orders WHERE request_id = %s AND status = %s FOR UPDATE", (request_id, ST_RESP_OPEN))
+        for r in cur.fetchall():
+            if skip_id is not None and int(r["id"]) == int(skip_id):
+                continue
+            self._restore_card(cur, r)
+            cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
+                        (ST_RESP_REJECTED, requester_id, r["id"]))
+
+    # ---------- 出售 ----------
+
+    def sell_card(self, user_id: int, kind: str, record_id: int, price) -> int:
+        """上架：卡牌记为 redeemed = 1（不再显示在背包），新增一条「出售中」记录"""
+        table = self._table(kind)
+        with self._transaction() as cur:
+            cur.execute(f"SELECT id, wife_id, sense, locked FROM {table} "
+                        f"WHERE id = %s AND user_id = %s AND redeemed = 0 FOR UPDATE", (int(record_id), user_id))
+            card = self._one(cur)
+            if not card:
+                raise MarketError("卡牌不存在、已兑换或已上架")
+            if int(card["locked"]) == LOCK_SYSTEM:
+                raise MarketError("系统锁定的卡牌不能上架")
+            user = self._user_row(cur, user_id)
+            cur.execute(f"UPDATE {table} SET redeemed = 1 WHERE id = %s", (card["id"],))
+            return self._insert_order(cur, ST_SELL_OPEN, user_id, user["group_id"], CARD_TYPES[kind],
+                                      card["wife_id"], int(card["sense"]), int(card["id"]), None, price)
+
+    def cancel_sell(self, user_id: int, order_id: int):
+        """取消出售：原卡牌 redeemed 改回 0"""
+        with self._transaction() as cur:
+            order = self._lock_order(cur, order_id)
+            if not order or int(order["status"]) != ST_SELL_OPEN or int(order["user_id"]) != user_id:
+                raise MarketError("该出售不存在或已结束")
+            self._restore_card(cur, order)
+            cur.execute("UPDATE market_orders SET status = %s WHERE id = %s", (ST_SELL_CANCEL, order["id"]))
+
+    def buy_sale(self, buyer_id: int, order_id: int):
+        """购买：扣买家金币、加给出售者，买家得到一条 from_market = 1 的新记录，出售记录标记完成"""
+        with self._transaction() as cur:
+            order = self._lock_order(cur, order_id)
+            if not order or int(order["status"]) != ST_SELL_OPEN:
+                raise MarketError("该出售不存在或已结束")
+            if int(order["user_id"]) == buyer_id:
+                raise MarketError("不能购买自己出售的卡牌")
+            buyer = self._user_row(cur, buyer_id)
+            if str(buyer["group_id"]) != str(order["group_id"]):
+                raise MarketError("不在同一个群，无法购买")
+            self._pay(cur, buyer_id, int(order["user_id"]), order["price"])
+            self._new_record(cur, order["card_type"], buyer_id, buyer["group_id"],
+                             order["card_record_id"], order["sense"], order["wife_id"])
+            cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
+                        (ST_SELL_DONE, buyer_id, order["id"]))
+
+    # ---------- 求购 ----------
+
+    def create_request(self, user_id: int, kind: str, wife_id: str, price) -> int:
+        with self._transaction() as cur:
+            user = self._user_row(cur, user_id)
+            cur.execute("SELECT id FROM market_orders WHERE user_id = %s AND card_type = %s AND wife_id = %s AND status = %s",
+                        (user_id, CARD_TYPES[kind], str(wife_id), ST_REQ_OPEN))
+            if self._one(cur):
+                raise MarketError("您已发布过这张卡牌的求购")
+            # 发布求购时先扣除价格对应的金币（预付）；金币不足不能发布，取消求购时退还
+            cur.execute("UPDATE users SET coins = coins - %s WHERE id = %s AND coins >= %s", (str(price), user_id, str(price)))
+            if cur.rowcount == 0:
+                raise MarketError("金币不足，发布求购需要先预付价格对应的金币")
+            return self._insert_order(cur, ST_REQ_OPEN, user_id, user["group_id"], CARD_TYPES[kind],
+                                      wife_id, None, None, None, price)
+
+    def cancel_request(self, user_id: int, order_id: int):
+        with self._transaction() as cur:
+            req = self._lock_order(cur, order_id)
+            if not req or int(req["status"]) != ST_REQ_OPEN or int(req["user_id"]) != user_id:
+                raise MarketError("该求购不存在或已结束")
+            self._close_responses(cur, req["id"], user_id)
+            self._credit(cur, user_id, req["price"])          # 退还发布求购时预付的金币
+            cur.execute("UPDATE market_orders SET status = %s WHERE id = %s", (ST_REQ_CANCEL, req["id"]))
+
+    # ---------- 回应求购 ----------
+
+    def respond_request(self, user_id: int, request_id: int, record_id: int) -> int:
+        """用自己的一张同 id 卡回应求购：该卡记为 redeemed = 1（占用），新增一条「响应求购中」记录"""
+        with self._transaction() as cur:
+            req = self._lock_order(cur, request_id)
+            if not req or int(req["status"]) != ST_REQ_OPEN:
+                raise MarketError("该求购不存在或已结束")
+            if int(req["user_id"]) == user_id:
+                raise MarketError("不能回应自己的求购")
+            user = self._user_row(cur, user_id)
+            if str(user["group_id"]) != str(req["group_id"]):
+                raise MarketError("不在同一个群，无法回应")
+            table = self._tbl(req["card_type"])
+            cur.execute(f"SELECT id, wife_id, sense, locked FROM {table} "
+                        f"WHERE id = %s AND user_id = %s AND redeemed = 0 FOR UPDATE", (int(record_id), user_id))
+            card = self._one(cur)
+            if not card:
+                raise MarketError("您没有这张卡，或这张卡已兑换 / 已上架")
+            if str(card["wife_id"]) != str(req["wife_id"]):
+                raise MarketError("所选卡牌与求购的卡牌不符")
+            if int(card["locked"]) == LOCK_SYSTEM:
+                raise MarketError("系统锁定的卡牌不能用于回应")
+            cur.execute(f"UPDATE {table} SET redeemed = 1 WHERE id = %s", (card["id"],))
+            return self._insert_order(cur, ST_RESP_OPEN, user_id, user["group_id"], req["card_type"], req["wife_id"],
+                                      int(card["sense"]), int(card["id"]), int(req["id"]), req["price"])
+
+    def cancel_response(self, user_id: int, response_id: int):
+        """回应者取消自己的回应：卡牌放回背包"""
+        with self._transaction() as cur:
+            resp = self._lock_order(cur, response_id)
+            if not resp or int(resp["status"]) != ST_RESP_OPEN or int(resp["user_id"]) != user_id:
+                raise MarketError("该回应不存在或已结束")
+            self._restore_card(cur, resp)
+            cur.execute("UPDATE market_orders SET status = %s WHERE id = %s", (ST_RESP_CANCEL, resp["id"]))
+
+    def _lock_pair(self, cur, requester_id: int, response_id: int):
+        """先锁求购、再锁回应（固定顺序避免死锁），并校验：求购者本人、两条记录都还在进行中"""
+        cur.execute("SELECT request_id FROM market_orders WHERE id = %s", (int(response_id),))
+        head = self._one(cur)
+        if not head or head["request_id"] is None:
+            raise MarketError("该回应不存在或已结束")
+        req = self._lock_order(cur, head["request_id"])
+        resp = self._lock_order(cur, response_id)
+        if (not req or not resp or int(req["status"]) != ST_REQ_OPEN or int(resp["status"]) != ST_RESP_OPEN
+                or int(resp["request_id"]) != int(req["id"])):
+            raise MarketError("该求购或回应已结束")
+        if int(req["user_id"]) != requester_id:
+            raise MarketError("只有求购者可以处理回应")
+        return req, resp
+
+    def reject_response(self, requester_id: int, response_id: int):
+        with self._transaction() as cur:
+            req, resp = self._lock_pair(cur, requester_id, response_id)
+            self._restore_card(cur, resp)
+            cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
+                        (ST_RESP_REJECTED, requester_id, resp["id"]))
+
+    def accept_response(self, requester_id: int, response_id: int):
+        """同意：把求购时预付的金币付给回应者，求购者得到一条 from_market = 1 的新记录；求购、该回应标记完成，其余回应视为被拒绝"""
+        with self._transaction() as cur:
+            req, resp = self._lock_pair(cur, requester_id, response_id)
+            requester = self._user_row(cur, requester_id)
+            self._credit(cur, int(resp["user_id"]), req["price"])   # 求购者发布时已预付，这里只需给回应者加钱
+            new_id = self._new_record(cur, req["card_type"], requester_id, requester["group_id"],
+                                      resp["card_record_id"], resp["sense"], req["wife_id"])
+            cur.execute("UPDATE market_orders SET status = %s, card_record_id = %s, responder_id = %s WHERE id = %s",
+                        (ST_REQ_DONE, new_id, resp["user_id"], req["id"]))
+            cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
+                        (ST_RESP_DONE, requester_id, resp["id"]))
+            self._close_responses(cur, req["id"], requester_id, skip_id=resp["id"])
+
+    # ---------- 查询 ----------
+
+    def market_list(self, group_id: str) -> Dict[str, List[Dict[str, Any]]]:
+        """某个群里所有「出售中」和「求购中」的记录（已完成 / 已取消的不显示）"""
+        joins, names = [], []
+        for kind, alias in (("48", "r0"), ("idol", "r1")):
+            if self.tables_present.get(kind):
+                joins.append(f"LEFT JOIN {RECORD_TABLES[kind]} {alias} ON o.card_type = {CARD_TYPES[kind]} AND {alias}.id = o.card_record_id")
+                names.append(f"{alias}.wife_name")
+        name_expr = f"COALESCE({', '.join(names)})" if names else "NULL"
+        sells = self._execute_query(
+            f"SELECT o.id, o.user_id, o.card_type, o.wife_id, o.sense, o.price, o.timestamp, {name_expr} AS wife_name "
+            f"FROM market_orders o {' '.join(joins)} WHERE o.group_id = %s AND o.status = %s "
+            f"ORDER BY o.timestamp DESC, o.id DESC", (str(group_id), ST_SELL_OPEN))
+        requests = self._execute_query(
+            "SELECT id, user_id, card_type, wife_id, price, timestamp FROM market_orders "
+            "WHERE group_id = %s AND status = %s ORDER BY timestamp DESC, id DESC", (str(group_id), ST_REQ_OPEN))
+        return {"sells": sells, "requests": requests}
+
+    def get_order(self, order_id: int) -> Optional[Dict[str, Any]]:
+        res = self._execute_query("SELECT * FROM market_orders WHERE id = %s", (int(order_id),))
+        return res[0] if res else None
+
+    def get_responses(self, request_id: int) -> List[Dict[str, Any]]:
+        """某个求购下仍在等待的回应，情愫从高到低"""
+        return self._execute_query(
+            "SELECT id, user_id, sense, price, timestamp FROM market_orders WHERE request_id = %s AND status = %s "
+            "ORDER BY sense DESC, id ASC", (int(request_id), ST_RESP_OPEN))
+
+    def get_cards_by_wife(self, user_id: int, kind: str, wife_id: str) -> List[Dict[str, Any]]:
+        """用户未兑换的某个成员的卡（用于回应求购），不含系统锁定的，情愫从高到低"""
+        table = self._table(kind)
+        return self._execute_query(
+            f"SELECT id, wife_id, wife_name, sense, locked FROM {table} "
+            f"WHERE user_id = %s AND wife_id = %s AND redeemed = 0 AND locked <> %s ORDER BY sense DESC, id ASC",
+            (user_id, str(wife_id), LOCK_SYSTEM))

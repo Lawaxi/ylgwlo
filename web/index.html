@@ -37,6 +37,7 @@
   }
   button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
   button:disabled { opacity: .45; cursor: not-allowed; }
+  button.orange { background: var(--orange); }
   .exch { display: inline-flex; align-items: center; gap: 6px; }
   .exch img { width: 18px; height: 18px; }
 
@@ -65,7 +66,7 @@
   .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c .s { font-size: 12px; color: var(--muted); }
   .c.hi .s { color: var(--orange); font-weight: 600; }
-  .c.ghost, .c.sys { cursor: default; }
+  .c.sys { cursor: default; }
   .lock {
     position: absolute; top: 4px; right: 4px; z-index: 2; width: 24px; height: 24px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer;
@@ -110,8 +111,8 @@
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); display: none;
   }
   .dock.on { display: block; }
-  .dock .in { max-width: 860px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
-  .dock .t { flex: 1; }
+  .dock .in { max-width: 860px; margin: 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+  .dock .t { margin-right: auto; }
   .dock .t b { color: var(--orange); font-size: 17px; }
   .toast {
     position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
@@ -140,6 +141,28 @@
   }
   .subs { display: flex; gap: 8px; margin: 0 0 10px; }
   .subs .chip { padding: 3px 12px; font-size: 13px; }
+  /* 市场 */
+  .mtitle { margin: 6px 2px 8px; font-size: 15px; font-weight: 600; }
+  .mtitle:not(:first-child) { margin-top: 20px; }
+  .coin { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
+  .c .price { font-size: 13px; font-weight: 600; }
+  .c .who { font-size: 12px; color: var(--muted); }
+  .c .who.mine { color: var(--accent); }
+  .empty.small { padding: 14px 0; }
+
+  /* 价格输入框 */
+  .modal {
+    position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal .box { width: 100%; max-width: 340px; background: var(--card); border-radius: 12px; padding: 18px; }
+  .modal .mt { font-weight: 600; margin-bottom: 4px; }
+  .modal .mh { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .modal input {
+    width: 100%; font: inherit; padding: 9px 12px; border-radius: 8px; outline: none;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  }
+  .modal .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 </style>
 </head>
 <body>
@@ -157,6 +180,7 @@
   <div class="tabs">
     <button class="tab on" id="tab48">48</button>
     <button class="tab" id="tabIdol">地偶</button>
+    <button class="tab" id="tabMarket">市场</button>
     <div class="mode" id="mode">
       <span class="thumb"></span>
       <button id="mBag" class="on">背包</button>
@@ -174,6 +198,16 @@
       </div>
       <div id="grid" class="grid"></div>
       <div id="empty" class="empty" hidden>还没有卡牌，去群里抽几个老婆吧~</div>
+    </section>
+
+    <!-- 市场：只展示当前群已上架的出售和求购，上架 / 求购在背包和图鉴里操作 -->
+    <section id="market" hidden>
+      <div class="mtitle">出售</div>
+      <div id="sells" class="grid"></div>
+      <div id="sellsEmpty" class="empty small" hidden>暂无出售</div>
+      <div class="mtitle">求购</div>
+      <div id="reqs" class="grid"></div>
+      <div id="reqsEmpty" class="empty small" hidden>暂无求购</div>
     </section>
 
     <!-- 图鉴：全部成员，未抽到的灰色 -->
@@ -194,9 +228,19 @@
 
 <div id="dock" class="dock">
   <div class="in">
-    <div class="t">已选 <span id="k">0</span> 张，将获得 <b id="gain">0.0</b> 金币</div>
-    <button id="dclear" class="ghost">取消选择</button>
-    <button id="redeem">兑换金币</button>
+    <div class="t" id="dockT">回收价：<b id="gain">0.0</b>金币</div>
+    <button id="dclear" class="ghost">取消</button>
+    <button id="redeem" class="orange">回收</button>
+    <button id="sell">上架</button>
+    <button id="reqBtn">求购</button>
+  </div>
+</div>
+<div id="modal" class="modal" hidden>
+  <div class="box">
+    <div class="mt" id="mTitle"></div>
+    <div class="mh" id="mHint"></div>
+    <input id="mInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 12.5">
+    <div class="row"><button class="ghost" id="mCancel">取消</button><button id="mOk">确定</button></div>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -209,7 +253,7 @@
     '<circle cx="150" cy="150" r="58" fill="#aeb4c1"/><path d="M40 400c0-82 49-132 110-132s110 50 110 132z" fill="#aeb4c1"/></svg>');
   var $ = function (id) { return document.getElementById(id); };
 
-  var page = '48';                                  // 当前页：'48' | 'idol'
+  var page = '48';                                  // 当前页：'48' | 'idol' | 'market'
   var mode = 'bag';                                 // 背包 / 图鉴：全局一个，切换 48 / 地偶页签时不变（bag 背包 / book 图鉴）
   var sub48 = 'period';                             // 48 图鉴的分类方式：'period' 按期数 / 'team' 按团
   var state = null;                                 // /state：顶部金币等 + 48 背包
@@ -221,6 +265,9 @@
   };
   var idolIdx = {};                                 // 地偶 成员id -> 成员（地偶背包显示名字/头像用）
   var groupGrid = null;                             // 当前展开团的卡片容器（就地展开在该团标签之后）
+  var cardMeta = {};                                // 'kind:记录id' -> {wid, name}：已有卡牌对应的成员，用于单选时求购
+  var ghostSel = null;                              // 图鉴里选中的一张未收集的卡 {kind, wid, name}，只能选一张，用于求购
+  var market = null;                                // 市场数据（用到时才加载）
   var query = '';                                   // 图鉴搜索词（非空时显示所有匹配的卡牌，隐藏分类标签）
   var SEARCH_LIMIT = 200;
   var selected = new Set();                         // 当前页已选中的记录id（切换页 / 模式时清空）
@@ -257,8 +304,21 @@
     selected.forEach(function (id) { total += (m[id] ? m[id].sense : 0); });
     return (total / 10).toFixed(1);
   }
+  // 求购目标：单张选中的已有卡牌，取它对应的成员；选中多张则没有
+  function syncRequestTarget() {
+    if (selected.size !== 1) { ghostSel = null; return; }
+    var m = cardMeta[page + ':' + Array.from(selected)[0]];
+    ghostSel = m ? { kind: page, wid: m.wid, name: m.name } : null;
+  }
   function toggle(id) {
-    if (selected.has(id)) selected.delete(id); else selected.add(id);
+    if (selected.has(id)) selected.delete(id); else selected.add(id);   // 同时会取代原来选中的未收集卡牌
+    syncRequestTarget();
+    renderBody(); renderDock();
+  }
+  function toggleGhost(opt) {
+    if (selected.size > 0) return;                    // 已选中已有卡牌时，未收集的卡不能选
+    if (ghostSel && ghostSel.kind === opt.kind && ghostSel.wid === opt.wid) ghostSel = null;
+    else ghostSel = { kind: opt.kind, wid: opt.wid, name: opt.name };   // 只能选一张
     renderBody(); renderDock();
   }
 
@@ -269,7 +329,11 @@
     var b = books[kind];
     if (b && b.cards) Object.keys(b.cards).forEach(function (w) { b.cards[w].forEach(function (c) { m[c.id] = c; }); });
     recs[kind] = m;
-    if (page === kind) selected.forEach(function (id) { if (!(id in m) || m[id].locked === 2) selected.delete(id); });
+    if (page === kind) {
+      var before = selected.size;
+      selected.forEach(function (id) { if (!(id in m) || m[id].locked === 2) selected.delete(id); });
+      if (selected.size !== before) syncRequestTarget();
+    }
   }
   function indexIdol() {
     idolIdx = {};
@@ -289,8 +353,10 @@
     var ghost = opt.sense === null;
     var sys = !ghost && opt.locked === 2;        // 系统锁定：不可兑换、用户不能改锁
     var locked = !ghost && !!opt.locked;
-	var d = el('div', 'c' + (opt.square ? ' sq' : '') + (ghost ? ' ghost' : '') + (sys ? ' sys' : '') +
-      (!ghost && opt.sense >= threshold() ? ' hi' : '') + (!ghost && selected.has(opt.id) ? ' sel' : ''));
+    if (!ghost && opt.wid !== undefined) cardMeta[opt.kind + ':' + opt.id] = { wid: opt.wid, name: opt.name };
+    var ghostSelected = ghost && ghostSel && ghostSel.kind === opt.kind && ghostSel.wid === opt.wid;
+    var d = el('div', 'c' + (opt.square ? ' sq' : '') + (ghost ? ' ghost' : '') + (sys ? ' sys' : '') +
+      (!ghost && opt.sense >= threshold() ? ' hi' : '') + ((!ghost && selected.has(opt.id)) || ghostSelected ? ' sel' : ''));
     var ph = el('div', 'ph');
     var img = el('img'); img.alt = ''; img.loading = 'lazy';
     img.setAttribute('referrerpolicy', 'no-referrer');
@@ -301,6 +367,7 @@
     meta.appendChild(el('div', 'n', opt.name));
     meta.appendChild(el('div', 's', ghost ? '未抽到' : '情愫 ' + opt.sense + '%'));
     d.appendChild(ph); d.appendChild(meta);
+    if (ghost) d.onclick = function () { toggleGhost(opt); };   // 未收集的卡：没有选中已有卡牌时可选中一张，用来求购
     if (!ghost) {
       // 右上角小锁：默认打开；点击上锁(1)，再点解锁(0)；系统锁定(2)不可点击
       var lk = el('span', 'lock' + (locked  ? ' on' : '') + (sys ? ' sysl' : ''));
@@ -332,13 +399,13 @@
     var items = [];
     if (page === '48') {
       if (state) state.cards.forEach(function (c) {
-        items.push({ id: c.id, name: c.name, img: '../img/' + encodeURIComponent(c.wife_id), sense: c.sense, locked: c.locked });
+        items.push({ id: c.id, wid: c.wife_id, name: c.name, img: '../img/' + encodeURIComponent(c.wife_id), sense: c.sense, locked: c.locked });
       });
     } else {
       var b = books.idol;
       if (b && b.cards) Object.keys(b.cards).forEach(function (wid) {
         var m = idolIdx[wid] || { name: wid, img: '' };
-        b.cards[wid].forEach(function (c) { items.push({ id: c.id, name: m.name, img: m.img, sense: c.sense, locked: c.locked }); });
+        b.cards[wid].forEach(function (c) { items.push({ id: c.id, wid: wid, name: m.name, img: m.img, sense: c.sense, locked: c.locked }); });
       });
     }
     items.sort(function (a, b) { return b.sense - a.sense || a.name.localeCompare(b.name, 'zh-Hans-CN'); });
@@ -348,7 +415,7 @@
     var items = bagItems();
     var grid = $('grid'); grid.textContent = '';
     items.forEach(function (it) {
-      grid.appendChild(makeCard({ square: square(), img: it.img, name: it.name, sense: it.sense, id: it.id, locked: it.locked, kind: page }));
+      grid.appendChild(makeCard({ square: square(), img: it.img, name: it.name, sense: it.sense, id: it.id, locked: it.locked, kind: page, wid: it.wid }));
     });
     var ready = page === '48' ? !!state : !!books.idol;
     $('count').textContent = items.length ? '(' + items.length + ')' : '';
@@ -378,10 +445,10 @@
     if (list && list.length) {
       // 抽到几次就展示几张卡
       list.forEach(function (c) {
-        grid.appendChild(makeCard({ square: square(), img: memberImg(m), name: m.name, sense: c.sense, id: c.id, locked: c.locked, kind: page }));
+        grid.appendChild(makeCard({ square: square(), img: memberImg(m), name: m.name, sense: c.sense, id: c.id, locked: c.locked, kind: page, wid: m.id }));
       });
     } else {
-      grid.appendChild(makeCard({ square: square(), img: memberImg(m), name: m.name, sense: null, id: null }));
+      grid.appendChild(makeCard({ square: square(), img: memberImg(m), name: m.name, sense: null, id: null, kind: page, wid: m.id }));
     }
   }
   function renderBookTags() {
@@ -470,12 +537,18 @@
   }
 
   /* ---------- 总渲染 ---------- */
-  function renderBody() { if (mode === 'bag') renderBag(); else renderBookCards(); }
+  function renderBody() { if (page === 'market') renderMarket(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
   function renderDock() {
-    $('k').textContent = selected.size;
+    var hasSel = selected.size > 0, hasGhost = !!ghostSel;
     $('gain').textContent = gainOf();
-    $('dock').classList.toggle('on', selected.size > 0);
-    $('redeem').disabled = busy || selected.size === 0;
+    $('dock').classList.toggle('on', page !== 'market' && (hasSel || hasGhost));
+    // 选中已有卡牌：回收价 / 取消 /（仅单张时）上架 / 回收 /（仅单张时）求购；选中未收集的卡：只有一个「求购」
+    $('dockT').hidden = !hasSel;
+    $('dclear').hidden = !hasSel;
+    $('sell').hidden = !(hasSel && selected.size === 1);
+    $('reqBtn').hidden = !hasGhost;
+    $('redeem').hidden = !hasSel;
+    $('redeem').disabled = busy || !hasSel;
     if (mode === 'bag') $('clear').disabled = selected.size === 0;
   }
   function renderTop() {
@@ -489,7 +562,9 @@
     var m = mode;
     $('tab48').classList.toggle('on', page === '48');
     $('tabIdol').classList.toggle('on', page === 'idol');
-    $('panel').classList.toggle('second', page === 'idol');
+    $('tabMarket').classList.toggle('on', page === 'market');
+    $('panel').classList.toggle('second', page !== '48');
+    $('mode').hidden = page === 'market';                    // 市场页没有背包 / 图鉴之分
     $('mode').classList.toggle('right', m === 'book');
     $('mBag').classList.toggle('on', m === 'bag');
     $('mBook').classList.toggle('on', m === 'book');
@@ -500,6 +575,12 @@
   function renderMain() {
     renderModeUI();
     var m = mode;
+    if (page === 'market') {
+      $('bag').hidden = true; $('cat').hidden = true; $('market').hidden = false;
+      renderMarket(); renderDock();
+      return;
+    }
+    $('market').hidden = true;
     $('bag').hidden = m !== 'bag';
     $('cat').hidden = m !== 'book';
     if (m === 'bag') renderBag(); else { renderBookTags(); renderBookCards(); }
@@ -527,11 +608,12 @@
     }).catch(function () { toast('网络错误'); });
   }
   function ensureData() {
+    if (page === 'market' && !market) loadMarket();
     if (page === 'idol' && !books.idol) loadBook('idol');            // 地偶背包 / 图鉴都需要这份数据
     if (page === '48' && mode === 'book' && !books['48']) loadBook('48');
   }
   function resetView() {
-    selected.clear();
+    selected.clear(); ghostSel = null;
     query = ''; $('q').value = '';
   }
   function setPage(p) {
@@ -549,6 +631,116 @@
     reindex('48'); resetView(); renderMain(); loadBook('48');
   }
 
+
+  /* ---------- 价格输入框 ---------- */
+  var priceCb = null;
+  function askPrice(title, hint, cb) {
+    $('mTitle').textContent = title; $('mHint').textContent = hint;
+    $('mInput').value = ''; priceCb = cb; $('modal').hidden = false;
+    if ($('mInput').focus) $('mInput').focus();
+  }
+  function closePrice() { $('modal').hidden = true; priceCb = null; }
+  function submitPrice() {
+    var v = $('mInput').value.trim();
+    if (!/^\d+(\.\d)?$/.test(v) || parseFloat(v) <= 0) { toast('请输入大于 0 的价格，最多一位小数'); return; }
+    var cb = priceCb; closePrice();
+    if (cb) cb(v);
+  }
+
+  /* ---------- 市场操作 ---------- */
+  function invalidateAll() {
+    books['48'] = null; books.idol = null; market = null;
+    reindex('48'); reindex('idol');
+    ensureData();
+  }
+  function doAction(action, body, okMsg) {
+    if (busy) return;
+    busy = true; renderDock();
+    return call(action, body).then(function (d) {
+      busy = false;
+      if (d.ok) {
+        selected.clear(); ghostSel = null;
+        if (d.state) applyState(d.state);
+        invalidateAll();
+        renderMain();
+        toast(okMsg);
+      } else {
+        renderDock(); toast(d.error || '操作失败');
+        market = null; ensureData();
+      }
+    }).catch(function () { busy = false; renderDock(); toast('网络错误'); });
+  }
+  // 上架：背包 / 图鉴里选中单张卡牌后，在底栏点「上架」
+  $('sell').onclick = function () {
+    if (selected.size !== 1) return;
+    var id = Array.from(selected)[0], kind = page;
+    askPrice('上架出售', '请输入希望出售的价格（金币，最多一位小数）', function (price) {
+      doAction('sell', { kind: kind, id: id, price: price }, '上架成功');
+    });
+  };
+  // 求购：图鉴里选中一张未收集的卡后，在底栏点「求购」
+  $('reqBtn').onclick = function () {
+    if (!ghostSel) return;
+    var g = ghostSel;
+    askPrice('求购「' + g.name + '」', '请输入希望给予的价格（金币，最多一位小数）。发布时会先扣除这笔金币，取消求购后退还', function (price) {
+      doAction('request', { kind: g.kind, wife_id: g.wid, price: price }, '求购已发布');
+    });
+  };
+  $('mCancel').onclick = closePrice;
+  $('mOk').onclick = submitPrice;
+  $('mInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+
+  /* ---------- 市场页：只展示已上架的出售和求购 ---------- */
+  function loadMarket() {
+    return call('market').then(function (d) {
+      if (!d.ok) { toast(d.error || '加载失败'); return; }
+      market = d;
+      if (page === 'market') renderMarket();
+    }).catch(function () { toast('网络错误'); });
+  }
+  function nameSort(a, b) { return a.name.localeCompare(b.name, 'zh-Hans-CN') || a.id - b.id; }
+  function makeOrderCard(o, isSale) {
+    var hi = isSale && o.sense >= threshold();
+    var d = el('div', 'c' + (o.card_type === 1 ? ' sq' : '') + (hi ? ' hi' : ''));
+    var ph = el('div', 'ph');
+    var img = el('img'); img.alt = ''; img.loading = 'lazy';
+    img.setAttribute('referrerpolicy', 'no-referrer');
+    img.onerror = function () { img.onerror = null; img.src = DEFAULT_AVATAR; };
+    img.src = (o.card_type === 1 ? o.img : '../img/' + encodeURIComponent(o.wife_id)) || DEFAULT_AVATAR;
+    ph.appendChild(img);
+    var meta = el('div', 'meta');
+    meta.appendChild(el('div', 'n', o.name));
+    if (isSale) meta.appendChild(el('div', 's', '情愫 ' + o.sense + '%'));
+    var price = el('div', 'price');                    // 价格前用金币图标，不写“金币”
+    var coin = el('img', 'coin'); coin.alt = ''; coin.src = '../static/primogem.webp';
+    price.appendChild(coin); price.appendChild(el('span', '', o.price));
+    meta.appendChild(price);
+    meta.appendChild(el('div', 'who' + (o.mine ? ' mine' : ''), o.mine ? (isSale ? '您的出售' : '您的求购') : o.user));
+    d.appendChild(ph); d.appendChild(meta);
+    d.onclick = isSale ? function () { onSale(o); } : function () { location.href = '../r/' + token + '/' + o.id; };
+    return d;
+  }
+  function onSale(o) {
+    if (busy) return;
+    if (o.mine) {                                      // 自己的出售：询问是否取消
+      if (confirm('是否取消出售「' + o.name + '」？')) doAction('cancel_sell', { id: o.id }, '已取消出售');
+      return;
+    }
+    if (state && parseFloat(state.coins) < parseFloat(o.price)) { toast('金币不足'); return; }
+    if (confirm('是否以 ' + o.price + ' 金币购买「' + o.name + '」（情愫 ' + o.sense + '%）？')) doAction('buy', { id: o.id }, '购买成功');
+  }
+  function renderMarket() {
+    var sells = $('sells'), reqs = $('reqs');
+    sells.textContent = ''; reqs.textContent = '';
+    if (!market) { $('sellsEmpty').textContent = '加载中…'; $('sellsEmpty').hidden = false; $('reqsEmpty').hidden = true; return; }
+    $('sellsEmpty').textContent = '暂无出售'; $('reqsEmpty').textContent = '暂无求购';
+    // 48 和地偶不区分，统一按显示的名字排序
+    market.sells.slice().sort(nameSort).forEach(function (o) { sells.appendChild(makeOrderCard(o, true)); });
+    market.requests.slice().sort(nameSort).forEach(function (o) { reqs.appendChild(makeOrderCard(o, false)); });
+    $('sellsEmpty').hidden = market.sells.length > 0;
+    $('reqsEmpty').hidden = market.requests.length > 0;
+  }
+
   /* ---------- 事件 ---------- */
   var searchTimer = null;
   $('q').addEventListener('input', function () {
@@ -561,6 +753,7 @@
   });
   $('tab48').onclick = function () { setPage('48'); };
   $('tabIdol').onclick = function () { setPage('idol'); };
+  $('tabMarket').onclick = function () { setPage('market'); };
   $('mBag').onclick = function () { setMode('bag'); };
   $('mBook').onclick = function () { setMode('book'); };
   var touchX = null;                                         // 在滑块上左右滑动也可切换
@@ -573,7 +766,7 @@
   $('subPeriod').onclick = function () { setSub('period'); };
   $('subTeam').onclick = function () { setSub('team'); };
 
-  function clearSel() { selected.clear(); renderBody(); renderDock(); }
+  function clearSel() { selected.clear(); ghostSel = null; renderBody(); renderDock(); }
   $('clear').onclick = clearSel;
   $('dclear').onclick = clearSel;
   $('selLow').onclick = function () {
@@ -589,7 +782,7 @@
   };
   $('redeem').onclick = function () {
     if (busy || !selected.size) return;
-    if (!confirm('确认兑换选中的 ' + selected.size + ' 张卡牌，获得 ' + gainOf() + ' 金币？兑换后卡牌将不再显示。')) return;
+    if (!confirm('确认回收选中的 ' + selected.size + ' 张卡牌，回收价 ' + gainOf() + ' 金币？回收后卡牌将不再显示。')) return;
     var kind = page;
     busy = true; renderTop(); renderDock();
     function refreshBooks() {
@@ -602,7 +795,7 @@
         selected.clear();
         applyState(d);
         refreshBooks();
-        toast('兑换成功，获得 ' + d.gained + ' 金币');
+        toast('回收成功，获得 ' + d.gained + ' 金币');
       } else {
         renderTop(); renderDock(); toast(d.error || '兑换失败');
         load(); refreshBooks();
@@ -616,7 +809,9 @@
       applyState(d);
     }).catch(function () { toast('网络错误'); });
   }
+  if (location.hash === '#market') page = 'market';    // 从求购详情页返回时直接回到市场
   renderMain();
+  ensureData();
   load();
 })();
 </script>

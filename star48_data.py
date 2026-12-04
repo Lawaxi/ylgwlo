@@ -34,7 +34,6 @@ def team_label(g: str, t: str) -> str:
              "Z", "B", "E", "J", "C", "K", "SIII", "HIII", "CII", "GII"}
     return f"{g}48 Team {t}" if t in teams else f"{g}48 {t}"
 
-
 class StarCatalog:
     def __init__(self, star_file: str = "star_data.json"):
         self.path = Path(star_file or "star_data.json")
@@ -157,6 +156,11 @@ class StarCatalog:
         unknown = sorted(p for p in buckets if p not in order and p != OTHER_PERIOD)       # 不在表中的排在最末尾
         names = known + unknown + ([OTHER_PERIOD] if OTHER_PERIOD in buckets else [])
         return [{"name": p, "style": "", "members": buckets[p]} for p in names]
+
+    def lookup(self, wid: str):
+        """按成员 id 取成员（{id, name, k}），找不到返回 None"""
+        self._load()
+        return self._index.get(str(wid))
 
     # ---------------- 视图 ----------------
 
