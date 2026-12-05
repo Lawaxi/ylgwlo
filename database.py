@@ -87,7 +87,7 @@ class Database:
         return rate if Decimal(0) <= rate < Decimal(100) else Decimal(4)
 
     def net_price(self, price) -> Decimal:
-        """税后价格 = 价格 × (1 - 税率)，四舍五入到一位小数（前端按同样的规则显示）"""
+        """税后价格 = 价格 × (1 - 税率)，向下取整到一位小数（前端按同样的规则显示）"""
         return (Decimal(str(price)) * (Decimal(100) - self.tax_rate) / Decimal(100)).quantize(
             Decimal("0.1"), rounding=ROUND_DOWN)
 
@@ -205,6 +205,15 @@ class Database:
         return self._execute_query(
             "SELECT id, group_id, qq FROM users WHERE qq = %s ORDER BY id", (str(qq),)
         )
+
+    def get_qqs(self, user_ids) -> Dict[int, str]:
+        """账号 id -> QQ 号（市场里显示昵称时用）"""
+        ids = sorted({int(i) for i in user_ids})
+        if not ids:
+            return {}
+        marks = ",".join(["%s"] * len(ids))
+        rows = self._execute_query(f"SELECT id, qq FROM users WHERE id IN ({marks})", tuple(ids))
+        return {int(r["id"]): str(r["qq"]) for r in rows}
 
     def get_user(self, internal_user_id: int) -> Optional[Dict[str, Any]]:
         res = self._execute_query(

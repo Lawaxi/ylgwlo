@@ -69,7 +69,7 @@ class TokenStore:
 
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
-                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None):
+                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None):
         self.db = db
         self.host = host
         self.port = int(port)
@@ -78,6 +78,7 @@ class WebUI:
         self.threshold = int(threshold)
         self.catalog = catalog  # 地偶图鉴（IdolCatalog），可为 None
         self.star_catalog = star_catalog  # 48 图鉴（StarCatalog），可为 None
+        self.names = names  # 群成员昵称缓存（MemberNames），可为 None
         self.tokens = TokenStore()
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -119,7 +120,7 @@ class WebUI:
         cards = self.db.get_unredeemed_cards(user_id)
         return {
             "ok": True,
-            "uid": f"{int(user['id']):05d}",
+            "nick": self._nicks(user["group_id"], [int(user["id"])]).get(int(user["id"]), ""),
             "coins": fmt_coins(user["coins"]),
             "entries": int(user["entries"]),
             "entry_cost": self.entry_cost,
@@ -236,9 +237,13 @@ class WebUI:
             return int(value)
         raise MarketError("参数错误")
 
-    @staticmethod
-    def _uid(user_id: int) -> str:
-        return f"{int(user_id):05d}"
+    def _nicks(self, group_id, user_ids) -> Dict[int, str]:
+        """账号 id -> 该群里的昵称（取不到时是 QQ 号）"""
+        qq_map = self.db.get_qqs(user_ids)
+        if not qq_map:
+            return {}
+        names = self.names.get_names(group_id, list(qq_map.values())) if self.names else {}
+        return {uid: names.get(qq, qq) for uid, qq in qq_map.items()}
 
     def build_market(self, user_id: int) -> Dict[str, Any]:
         """当前群里所有「出售中」「求购中」的记录；不区分 48 和地偶，各自统一按显示名字排序"""
@@ -246,20 +251,21 @@ class WebUI:
         if not me:
             return {"ok": False, "error": "账号不存在"}
         data = self.db.market_list(str(me["group_id"]))
+        nick = self._nicks(me["group_id"], {int(o["user_id"]) for o in data["sells"] + data["requests"]})
         sells, requests = [], []
         for o in data["sells"]:
             name, img = self._card_info(o["card_type"], o["wife_id"], o.get("wife_name"))
             sells.append({"id": int(o["id"]), "card_type": int(o["card_type"]), "wife_id": str(o["wife_id"]),
                           "name": name, "img": img, "sense": int(o["sense"]), "price": fmt_coins(o["price"]),
-                          "user": self._uid(o["user_id"]), "mine": int(o["user_id"]) == user_id})
+                          "user": nick.get(int(o["user_id"]), ""), "mine": int(o["user_id"]) == user_id})
         for o in data["requests"]:
             name, img = self._card_info(o["card_type"], o["wife_id"])
             requests.append({"id": int(o["id"]), "card_type": int(o["card_type"]), "wife_id": str(o["wife_id"]),
                              "name": name, "img": img, "price": fmt_coins(o["price"]),
-                             "user": self._uid(o["user_id"]), "mine": int(o["user_id"]) == user_id})
+                             "user": nick.get(int(o["user_id"]), ""), "mine": int(o["user_id"]) == user_id})
         sells.sort(key=lambda x: (x["name"], x["id"]))
         requests.sort(key=lambda x: (x["name"], x["id"]))
-        return {"ok": True, "uid": self._uid(user_id), "threshold": self.threshold, "sells": sells, "requests": requests}
+        return {"ok": True, "threshold": self.threshold, "sells": sells, "requests": requests}
 
     def build_request_view(self, user_id: int, request_id: int) -> Tuple[int, Dict[str, Any]]:
         """求购详情页：被求购的卡、求购者、价格，以及当前所有回应"""
@@ -271,17 +277,16 @@ class WebUI:
             return 403, {"ok": False, "error": "该求购不在您所在的群"}
         name, img = self._card_info(order["card_type"], order["wife_id"])
         status = {ST_REQ_OPEN: "open", ST_REQ_DONE: "done", ST_REQ_CANCEL: "cancelled"}[int(order["status"])]
-        responses = []
-        if status == "open":
-            for r in self.db.get_responses(request_id):
-                responses.append({"id": int(r["id"]), "user": self._uid(r["user_id"]), "mine": int(r["user_id"]) == user_id,
-                                  "sense": int(r["sense"])})
+        resp_rows = self.db.get_responses(request_id) if status == "open" else []
+        nick = self._nicks(order["group_id"], {int(order["user_id"])} | {int(r["user_id"]) for r in resp_rows})
+        responses = [{"id": int(r["id"]), "user": nick.get(int(r["user_id"]), ""), "mine": int(r["user_id"]) == user_id,
+                      "sense": int(r["sense"])} for r in resp_rows]
         return 200, {
-            "ok": True, "threshold": self.threshold, "uid": self._uid(user_id),
+            "ok": True, "threshold": self.threshold,
             "tax_rate": float(getattr(self.db, "tax_rate", 4)),
             "request": {"id": int(order["id"]), "card_type": int(order["card_type"]), "wife_id": str(order["wife_id"]),
                         "name": name, "img": img, "price": fmt_coins(order["price"]), "status": status,
-                        "user": self._uid(order["user_id"]), "mine": int(order["user_id"]) == user_id},
+                        "user": nick.get(int(order["user_id"]), ""), "mine": int(order["user_id"]) == user_id},
             "responses": responses,
         }
 

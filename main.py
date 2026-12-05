@@ -6,6 +6,7 @@ from astrbot.api.star import Context, Star
 
 from .database import Database
 from .idol_data import IdolCatalog
+from .names import MemberNames
 from .star48_data import StarCatalog
 from .webui import LoginFlow, WebUI
 
@@ -29,6 +30,14 @@ class YlgwloRedeemPlugin(Star):
             "tax_rate": config.get("tax_rate", 4),
         })
 
+        # 群成员昵称缓存：bot 和事件循环从收到的消息里记下；还没收到过消息时从平台实例里取 bot
+        self.names = MemberNames()
+        self.names.bot_getter = self._platform_bot
+        try:
+            self.names.loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+
         self.webui = None
         self.login = None
         if config.get("web_enable", True):
@@ -42,6 +51,7 @@ class YlgwloRedeemPlugin(Star):
                 threshold=int(config.get("bring_threshold", 80)),
                 catalog=IdolCatalog(str(config.get("idol_data_file", "idol_schoid_json.json") or "idol_schoid_json.json")),
                 star_catalog=StarCatalog(str(config.get("star_data_file", "star_data.json") or "star_data.json")),
+                names=self.names,
             )
             if self.webui.start():
                 self.login = LoginFlow(self.db, self.webui)
@@ -51,6 +61,28 @@ class YlgwloRedeemPlugin(Star):
                 self.webui = None
 
     # ---------------- 工具 ----------------
+
+    def _platform_bot(self):
+        """还没收到过任何消息时，从平台实例里取 aiocqhttp 的 bot"""
+        try:
+            for inst in list(getattr(self.context.platform_manager, "platform_insts", None) or []):
+                if getattr(inst.meta(), "name", "") == "aiocqhttp" and hasattr(inst, "get_client"):
+                    return inst.get_client()
+        except Exception:
+            pass
+        return None
+
+    def _remember(self, event: AstrMessageEvent):
+        """记住 bot / 事件循环；群里有人发言时记录他的昵称（取不到群名片时的兜底）"""
+        try:
+            bot = getattr(event, "bot", None)
+            if bot is not None:
+                self.names.set_bot(bot, asyncio.get_running_loop())
+            gid = event.get_group_id()
+            if gid:
+                self.names.note_sender(gid, event.get_sender_id(), event.get_sender_name())
+        except Exception:
+            pass
 
     @staticmethod
     def _private_source_group(event: AstrMessageEvent) -> str:
@@ -114,6 +146,7 @@ class YlgwloRedeemPlugin(Star):
         """
         if not self.login:
             return
+        self._remember(event)
         try:
             raw = getattr(event.message_obj, "raw_message", None)
             msg_type = raw.get("message_type") if isinstance(raw, dict) else None

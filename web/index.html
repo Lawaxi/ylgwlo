@@ -26,8 +26,9 @@
     background: var(--card); border-radius: 12px; padding: 14px 16px;
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
   }
-  .uid { font-weight: 600; }
-  .uid small { color: var(--muted); font-weight: 400; margin-right: 4px; }
+  .uid { font-weight: 600; display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
+  .uid small { color: var(--muted); font-weight: 400; margin-right: 6px; flex: none; }
+  .uid span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(14em, 60vw); }
   .stat { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 17px; }
   .stat img { width: 26px; height: 26px; }
   .spacer { flex: 1; }
@@ -150,7 +151,7 @@
   .mtitle:not(:first-child) { margin-top: 20px; }
   .coin { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
   .c .price { font-size: 13px; font-weight: 600; }
-  .c .who { font-size: 12px; color: var(--muted); }
+  .c .who { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c .who.mine { color: var(--accent); }
   .empty.small { padding: 14px 0; }
 
@@ -176,7 +177,7 @@
 <body>
 <div class="wrap" id="app">
   <div class="top">
-    <div class="uid"><small>UID</small><span id="uid">-</span></div>
+    <div class="uid"><small>账号</small><span id="uid">-</span></div>
     <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
     <div class="stat" title="抽奖次数"><img src="../static/fate.webp" alt="抽奖次数"><span id="entries">-</span></div>
     <div class="spacer"></div>
@@ -614,7 +615,7 @@
     if (mode === 'bag') $('clear').disabled = selected.size === 0;
   }
   function renderTop() {
-    $('uid').textContent = state.uid;
+    $('uid').textContent = state.nick; $('uid').title = state.nick;
     $('coins').textContent = state.coins;
     $('entries').textContent = state.entries;
     $('cost').textContent = state.entry_cost;
@@ -696,7 +697,7 @@
 
   /* ---------- 价格输入框 ---------- */
   var priceCb = null, priceMode = 'single';
-  // 税：税后 = 税前 × (1 - 税率)，四舍五入到一位小数；后端给钱时按同样的规则计算
+  // 税：税后 = 税前 × (1 - 税率)，向下取整到一位小数；后端给钱时按同样的规则计算；一律向下取整到一位小数
   function taxRate() { return state && state.tax_rate !== undefined ? Number(state.tax_rate) : 4; }
   function tenths(v) { return Math.round(parseFloat(v) * 10); }                                   // "12.5" -> 125
   function netOf(t) { return Math.floor(t * (100 - taxRate()) / 100 + 1e-9); }              // 税前 -> 税后（十分位整数）
@@ -813,7 +814,9 @@
     var coin = el('img', 'coin'); coin.alt = ''; coin.src = '../static/primogem.webp';
     price.appendChild(coin); price.appendChild(el('span', '', o.price));
     meta.appendChild(price);
-    meta.appendChild(el('div', 'who' + (o.mine ? ' mine' : ''), o.mine ? (isSale ? '您的出售' : '您的求购') : o.user));
+    var who = el('div', 'who' + (o.mine ? ' mine' : ''), o.mine ? (isSale ? '您的出售' : '您的求购') : o.user);
+    if (!o.mine) who.title = o.user;
+    meta.appendChild(who);
     d.appendChild(ph); d.appendChild(meta);
     d.onclick = isSale ? function () { onSale(o); } : function () { location.href = '../r/' + token + '/' + o.id; };
     return d;
