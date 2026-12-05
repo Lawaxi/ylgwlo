@@ -699,8 +699,8 @@
   // 税：税后 = 税前 × (1 - 税率)，四舍五入到一位小数；后端给钱时按同样的规则计算
   function taxRate() { return state && state.tax_rate !== undefined ? Number(state.tax_rate) : 4; }
   function tenths(v) { return Math.round(parseFloat(v) * 10); }                                   // "12.5" -> 125
-  function netOf(t) { return Math.floor(t * (100 - taxRate()) / 100 + 0.5 + 1e-9); }              // 税前 -> 税后（十分位整数）
-  function grossOf(t) { return Math.floor(t * 100 / (100 - taxRate()) + 0.5 + 1e-9); }            // 税后 -> 税前
+  function netOf(t) { return Math.floor(t * (100 - taxRate()) / 100 + 1e-9); }              // 税前 -> 税后（十分位整数）
+  function grossOf(t) { return Math.floor(t * 100 / (100 - taxRate()) + 1e-9); }            // 税后 -> 税前
   function fmt10(t) { return (t / 10).toFixed(1); }
   function validPrice(v) { return /^\d+(\.\d)?$/.test(v) && parseFloat(v) > 0; }
   function numOrNull(v) { v = v.trim(); return v !== '' && !isNaN(parseFloat(v)) ? tenths(v) : null; }

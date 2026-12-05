@@ -10,7 +10,7 @@
 import time
 import pymysql
 from contextlib import contextmanager
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, Decimal
 from dbutils.pooled_db import PooledDB
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -89,7 +89,7 @@ class Database:
     def net_price(self, price) -> Decimal:
         """税后价格 = 价格 × (1 - 税率)，四舍五入到一位小数（前端按同样的规则显示）"""
         return (Decimal(str(price)) * (Decimal(100) - self.tax_rate) / Decimal(100)).quantize(
-            Decimal("0.1"), rounding=ROUND_HALF_UP)
+            Decimal("0.1"), rounding=ROUND_DOWN)
 
     def _create_pool(self) -> Optional[PooledDB]:
         try:

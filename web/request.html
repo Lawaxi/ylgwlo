@@ -161,7 +161,7 @@
   function taxRate() { return view && view.tax_rate !== undefined ? Number(view.tax_rate) : 4; }
   function netPrice(p) {
     var t = Math.round(parseFloat(p) * 10);
-    return (Math.floor(t * (100 - taxRate()) / 100 + 0.5 + 1e-9) / 10).toFixed(1);
+    return (Math.floor(t * (100 - taxRate()) / 100 + 1e-9) / 10).toFixed(1);
   }
   function coinPrice(v) {
     var s = el('span');
