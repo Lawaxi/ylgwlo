@@ -10,7 +10,7 @@
 import time
 import pymysql
 from contextlib import contextmanager
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from dbutils.pooled_db import PooledDB
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -73,9 +73,23 @@ CREATE TABLE IF NOT EXISTS market_orders (
 class Database:
     def __init__(self, config: Dict[str, Any]):
         self.config = config
+        self.tax_rate = self._parse_tax(config.get("tax_rate", 4))   # 出售 / 回应求购成交时收取的税率（百分数）
         self.tables_present = {k: True for k in RECORD_TABLES}
         self.pool = self._create_pool()
         self._ensure_schema()
+
+    @staticmethod
+    def _parse_tax(value) -> Decimal:
+        try:
+            rate = Decimal(str(value))
+        except Exception:
+            return Decimal(4)
+        return rate if Decimal(0) <= rate < Decimal(100) else Decimal(4)
+
+    def net_price(self, price) -> Decimal:
+        """税后价格 = 价格 × (1 - 税率)，四舍五入到一位小数（前端按同样的规则显示）"""
+        return (Decimal(str(price)) * (Decimal(100) - self.tax_rate) / Decimal(100)).quantize(
+            Decimal("0.1"), rounding=ROUND_HALF_UP)
 
     def _create_pool(self) -> Optional[PooledDB]:
         try:
@@ -369,11 +383,13 @@ class Database:
         return int(cur.lastrowid)
 
     @staticmethod
-    def _pay(cur, payer: int, payee: int, price):
+    def _pay(cur, payer: int, payee: int, price, payee_amount=None):
+        """付款人付 price；收款人收到 payee_amount（默认等于 price，差额即税）"""
         cur.execute("UPDATE users SET coins = coins - %s WHERE id = %s AND coins >= %s", (str(price), payer, str(price)))
         if cur.rowcount == 0:
             raise MarketError("金币不足")
-        cur.execute("UPDATE users SET coins = coins + %s WHERE id = %s", (str(price), payee))
+        cur.execute("UPDATE users SET coins = coins + %s WHERE id = %s",
+                    (str(price if payee_amount is None else payee_amount), payee))
 
     @staticmethod
     def _credit(cur, user_id: int, amount):
@@ -417,7 +433,7 @@ class Database:
             cur.execute("UPDATE market_orders SET status = %s WHERE id = %s", (ST_SELL_CANCEL, order["id"]))
 
     def buy_sale(self, buyer_id: int, order_id: int):
-        """购买：扣买家金币、加给出售者，买家得到一条 from_market = 1 的新记录，出售记录标记完成"""
+        """购买：扣买家全价、加给出售者税后价，买家得到一条 from_market = 1 的新记录，出售记录标记完成"""
         with self._transaction() as cur:
             order = self._lock_order(cur, order_id)
             if not order or int(order["status"]) != ST_SELL_OPEN:
@@ -427,7 +443,7 @@ class Database:
             buyer = self._user_row(cur, buyer_id)
             if str(buyer["group_id"]) != str(order["group_id"]):
                 raise MarketError("不在同一个群，无法购买")
-            self._pay(cur, buyer_id, int(order["user_id"]), order["price"])
+            self._pay(cur, buyer_id, int(order["user_id"]), order["price"], self.net_price(order["price"]))   # 卖家扣税
             self._new_record(cur, order["card_type"], buyer_id, buyer["group_id"],
                              order["card_record_id"], order["sense"], order["wife_id"])
             cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
@@ -521,7 +537,7 @@ class Database:
         with self._transaction() as cur:
             req, resp = self._lock_pair(cur, requester_id, response_id)
             requester = self._user_row(cur, requester_id)
-            self._credit(cur, int(resp["user_id"]), req["price"])   # 求购者发布时已预付，这里只需给回应者加钱
+            self._credit(cur, int(resp["user_id"]), self.net_price(req["price"]))   # 求购者已预付全价，回应者得税后价
             new_id = self._new_record(cur, req["card_type"], requester_id, requester["group_id"],
                                       resp["card_record_id"], resp["sense"], req["wife_id"])
             cur.execute("UPDATE market_orders SET status = %s, card_record_id = %s, responder_id = %s WHERE id = %s",

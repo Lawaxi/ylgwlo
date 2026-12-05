@@ -124,6 +124,7 @@ class WebUI:
             "entries": int(user["entries"]),
             "entry_cost": self.entry_cost,
             "threshold": self.threshold,
+            "tax_rate": float(getattr(self.db, "tax_rate", 4)),
             "cards": [
                 {
                     "id": int(c["id"]),
@@ -277,6 +278,7 @@ class WebUI:
                                   "sense": int(r["sense"])})
         return 200, {
             "ok": True, "threshold": self.threshold, "uid": self._uid(user_id),
+            "tax_rate": float(getattr(self.db, "tax_rate", 4)),
             "request": {"id": int(order["id"]), "card_type": int(order["card_type"]), "wife_id": str(order["wife_id"]),
                         "name": name, "img": img, "price": fmt_coins(order["price"]), "status": status,
                         "user": self._uid(order["user_id"]), "mine": int(order["user_id"]) == user_id},

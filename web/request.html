@@ -92,7 +92,8 @@
     <div class="card" id="card"></div>
     <div class="right">
       <div class="info"><div class="lab">求购者</div><div class="val" id="who">-</div></div>
-      <div class="info"><div class="lab">价格</div><div class="val"><span id="price">-</span></div></div>
+      <div class="info"><div class="lab">求购价格</div><div class="val"><span id="price">-</span></div></div>
+      <div class="info"><div class="lab">回应将会获得（扣除手续费）</div><div class="val"><span id="net">-</span></div></div>
       <div class="act">
         <button id="cancelReq" class="ghost" hidden>取消求购</button>
         <button id="respond" hidden>回应</button>
@@ -156,6 +157,12 @@
       return d;
     });
   }
+  // 回应者实收 = 求购价格 × (1 - 税率)，四舍五入到一位小数（后端给钱时按同样的规则）
+  function taxRate() { return view && view.tax_rate !== undefined ? Number(view.tax_rate) : 4; }
+  function netPrice(p) {
+    var t = Math.round(parseFloat(p) * 10);
+    return (Math.floor(t * (100 - taxRate()) / 100 + 0.5 + 1e-9) / 10).toFixed(1);
+  }
   function coinPrice(v) {
     var s = el('span');
     var c = el('img', 'coin'); c.alt = ''; c.src = '../../static/primogem.webp';
@@ -195,6 +202,7 @@
     $('who').textContent = r.mine ? '您的求购' : r.user;
     $('who').className = 'val' + (r.mine ? ' mine' : '');
     $('price').textContent = ''; $('price').appendChild(coinPrice(r.price));
+    $('net').textContent = ''; $('net').appendChild(coinPrice(netPrice(r.price)));
     $('respond').hidden = !(open && !r.mine);
     $('cancelReq').hidden = !(open && r.mine);
     $('notice').hidden = open;
@@ -212,7 +220,7 @@
       if (r.mine) {                                  // 只有求购者看得到「同意 / 拒绝」
         var ok = el('button', 'small green', '同意');
         ok.onclick = function () {
-          if (confirm('同意后，您预付的 ' + r.price + ' 金币将付给回应者，并换取这张情愫 ' + x.sense + '% 的「' + r.name + '」，确认吗？'))
+          if (confirm('同意后，回应者将获得 ' + netPrice(r.price) + ' 金币（您预付的 ' + r.price + ' 金币扣除 ' + taxRate() + '% 的税），并换取这张情愫 ' + x.sense + '% 的「' + r.name + '」，确认吗？'))
             act('accept', { id: x.id }, '已同意，卡牌已加入背包');
         };
         var no = el('button', 'small red', '拒绝');

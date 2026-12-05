@@ -69,6 +69,11 @@
     "description": "兑换 1 次抽奖次数所需金币",
     "default": 20
   },
+  "tax_rate": {
+    "type": "float",
+    "description": "市场交易税率（百分数，默认 4 即 4%）：出售成交时卖家实收 价格×(1-税率)，回应求购成交时回应者实收 求购价×(1-税率)，均四舍五入到一位小数",
+    "default": 4.0
+  },
   "noAccountMsg": {
     "type": "string",
     "description": "私聊兑换时无账号提示",

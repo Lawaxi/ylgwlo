@@ -167,6 +167,10 @@
     background: var(--bg); color: var(--text); border: 1px solid var(--line);
   }
   .modal .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+  .modal .dual { display: flex; gap: 12px; }
+  .modal .dual .col { flex: 1; min-width: 0; }
+  .modal .dual .lab { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .modal .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -248,6 +252,11 @@
     <div class="mt" id="mTitle"></div>
     <div class="mh" id="mHint"></div>
     <input id="mInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 12.5">
+    <div class="dual" id="mDual" hidden>
+      <div class="col"><div class="lab">出售价格</div><input id="mLeft" type="text" inputmode="decimal" autocomplete="off"></div>
+      <div class="col"><div class="lab">您将会获得</div><input id="mRight" type="text" inputmode="decimal" autocomplete="off"></div>
+    </div>
+    <div class="note" id="mNote" hidden></div>
     <div class="row"><button class="ghost" id="mCancel">取消</button><button id="mOk">确定</button></div>
   </div>
 </div>
@@ -686,16 +695,38 @@
 
 
   /* ---------- 价格输入框 ---------- */
-  var priceCb = null;
+  var priceCb = null, priceMode = 'single';
+  // 税：税后 = 税前 × (1 - 税率)，四舍五入到一位小数；后端给钱时按同样的规则计算
+  function taxRate() { return state && state.tax_rate !== undefined ? Number(state.tax_rate) : 4; }
+  function tenths(v) { return Math.round(parseFloat(v) * 10); }                                   // "12.5" -> 125
+  function netOf(t) { return Math.floor(t * (100 - taxRate()) / 100 + 0.5 + 1e-9); }              // 税前 -> 税后（十分位整数）
+  function grossOf(t) { return Math.floor(t * 100 / (100 - taxRate()) + 0.5 + 1e-9); }            // 税后 -> 税前
+  function fmt10(t) { return (t / 10).toFixed(1); }
+  function validPrice(v) { return /^\d+(\.\d)?$/.test(v) && parseFloat(v) > 0; }
+  function numOrNull(v) { v = v.trim(); return v !== '' && !isNaN(parseFloat(v)) ? tenths(v) : null; }
+
+  // 求购：单个输入框
   function askPrice(title, hint, cb) {
+    priceMode = 'single';
+    $('mTitle').hidden = false; $('mHint').hidden = false; $('mInput').hidden = false;
+    $('mDual').hidden = true; $('mNote').hidden = true;
     $('mTitle').textContent = title; $('mHint').textContent = hint;
     $('mInput').value = ''; priceCb = cb; $('modal').hidden = false;
     if ($('mInput').focus) $('mInput').focus();
   }
+  // 出售：左「出售价格」右「您将会获得」，改任意一个另一个随之变化；只提交税前的出售价格
+  function askSell(cb) {
+    priceMode = 'dual';
+    $('mTitle').hidden = true; $('mHint').hidden = true; $('mInput').hidden = true;
+    $('mDual').hidden = false; $('mNote').hidden = false;
+    $('mNote').textContent = '出售成交时将收取 ' + taxRate() + '% 的手续费';
+    $('mLeft').value = ''; $('mRight').value = ''; priceCb = cb; $('modal').hidden = false;
+    if ($('mLeft').focus) $('mLeft').focus();
+  }
   function closePrice() { $('modal').hidden = true; priceCb = null; }
   function submitPrice() {
-    var v = $('mInput').value.trim();
-    if (!/^\d+(\.\d)?$/.test(v) || parseFloat(v) <= 0) { toast('请输入大于 0 的价格，最多一位小数'); return; }
+    var v = (priceMode === 'dual' ? $('mLeft') : $('mInput')).value.trim();
+    if (!validPrice(v)) { toast('请输入大于 0 的价格，最多一位小数'); return; }
     var cb = priceCb; closePrice();
     if (cb) cb(v);
   }
@@ -727,21 +758,35 @@
   $('sell').onclick = function () {
     if (selected.size !== 1) return;
     var id = Array.from(selected)[0], kind = page;
-    askPrice('上架出售', '请输入希望出售的价格（金币，最多一位小数）', function (price) {
-      doAction('sell', { kind: kind, id: id, price: price }, '上架成功');
+    askSell(function (price) {
+      doAction('sell', { kind: kind, id: id, price: price }, '上架成功');    // 只提交税前的出售价格
     });
   };
   // 求购：图鉴里选中一张未收集的卡后，在底栏点「求购」
   $('reqBtn').onclick = function () {
     if (!ghostSel) return;
     var g = ghostSel;
-    askPrice('求购「' + g.name + '」', '请输入希望给予的价格（金币，最多一位小数）。发布时会先扣除这笔金币，取消求购后退还', function (price) {
+    askPrice('求购「' + g.name + '」', '求购价格（发布时预扣，取消后退还）', function (price) {
       doAction('request', { kind: g.kind, wife_id: g.wid, price: price }, '求购已发布');
     });
   };
   $('mCancel').onclick = closePrice;
   $('mOk').onclick = submitPrice;
   $('mInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+  $('mLeft').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+  $('mRight').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+  $('mLeft').addEventListener('input', function () {                // 出售价格 -> 您将会获得 = 左 × (1-税率)
+    var t = numOrNull($('mLeft').value);
+    $('mRight').value = t === null ? '' : fmt10(netOf(t));
+  });
+  $('mRight').addEventListener('input', function () {               // 您将会获得 -> 出售价格 = 右 ÷ (1-税率)
+    var t = numOrNull($('mRight').value);
+    $('mLeft').value = t === null ? '' : fmt10(grossOf(t));
+  });
+  $('mRight').addEventListener('change', function () {              // 输入结束后，按出售价格重新算一次，保证与后端实收一致
+    var t = numOrNull($('mLeft').value);
+    if (t !== null) $('mRight').value = fmt10(netOf(t));
+  });
 
   /* ---------- 市场页：只展示已上架的出售和求购 ---------- */
   function loadMarket() {

@@ -26,6 +26,7 @@ class YlgwloRedeemPlugin(Star):
             "user": config.get("db_user"),
             "password": config.get("db_password"),
             "database": config.get("db_name"),
+            "tax_rate": config.get("tax_rate", 4),
         })
 
         self.webui = None
