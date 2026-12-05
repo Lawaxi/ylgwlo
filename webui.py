@@ -34,6 +34,7 @@ IMAGE_HEADERS = {
     "Referer": "https://www.snh48.com/",
 }
 MAX_REDEEM_PER_REQUEST = 500
+AVATAR_URL = "https://q1.qlogo.cn/g?b=qq&nk={}&s=100"   # QQ 头像
 MAX_PRICE = Decimal("99999999.9")
 MARKET_ACTIONS = ("sell", "cancel_sell", "buy", "request", "cancel_request",
                   "respond", "cancel_response", "accept", "reject")
@@ -267,6 +268,25 @@ class WebUI:
         requests.sort(key=lambda x: (x["name"], x["id"]))
         return {"ok": True, "threshold": self.threshold, "sells": sells, "requests": requests}
 
+    def build_group(self, user_id: int) -> Dict[str, Any]:
+        """群页面：本群所有账号的「带走偶像」数量排名（48 / 地偶各一份，前端切换）"""
+        me = self.db.get_user(user_id)
+        if not me:
+            return {"ok": False, "error": "账号不存在"}
+        gid = str(me["group_id"])
+        rows = {kind: self.db.group_bring_counts(gid, kind, self.threshold) for kind in KINDS}
+        qqs = sorted({str(r["qq"]) for lst in rows.values() for r in lst})
+        names = self.names.get_names(gid, qqs) if self.names and qqs else {}
+        kinds = {}
+        for kind, lst in rows.items():
+            kinds[kind] = [{
+                "nick": names.get(str(r["qq"]), str(r["qq"])),
+                "cnt": int(r["cnt"]),
+                "mine": int(r["user_id"]) == user_id,
+                "avatar": AVATAR_URL.format(r["qq"]) if str(r["qq"]).isdigit() else "",
+            } for r in lst]
+        return {"ok": True, "threshold": self.threshold, "kinds": kinds}
+
     def build_request_view(self, user_id: int, request_id: int) -> Tuple[int, Dict[str, Any]]:
         """求购详情页：被求购的卡、求购者、价格，以及当前所有回应"""
         order = self.db.get_order(request_id)
@@ -402,12 +422,14 @@ def _make_handler(webui: WebUI):
                         return self._invalid_page()
                     html = (WEB_DIR / "request.html").read_bytes()
                     return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
-                if len(parts) == 3 and parts[0] == "api" and parts[2] in ("market", "request", "request_cards"):
+                if len(parts) == 3 and parts[0] == "api" and parts[2] in ("market", "request", "request_cards", "group"):
                     uid = self._user_from_token(parts[1])
                     if uid is None:
                         return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                     if parts[2] == "market":
                         return self._json(200, webui.build_market(uid))
+                    if parts[2] == "group":
+                        return self._json(200, webui.build_group(uid))
                     rid = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
                     if not rid.isdigit() or len(rid) > 11:
                         return self._json(400, {"ok": False, "error": "参数错误"})

@@ -215,6 +215,21 @@ class Database:
         rows = self._execute_query(f"SELECT id, qq FROM users WHERE id IN ({marks})", tuple(ids))
         return {int(r["id"]): str(r["qq"]) for r in rows}
 
+    def group_bring_counts(self, group_id: str, kind: str, threshold: int) -> List[Dict[str, Any]]:
+        """
+        本群「带走偶像」排名：以 users 表里本群的所有账号为列表（没有记录的也列出，数量为 0），
+        数量 = 该账号未兑换（redeemed = 0）且情愫 >= threshold 的记录数，从大到小。
+        """
+        if not self.tables_present.get(kind):
+            return self._execute_query(
+                "SELECT id AS user_id, qq, 0 AS cnt FROM users WHERE group_id = %s ORDER BY id", (str(group_id),))
+        table = self._table(kind)
+        return self._execute_query(
+            f"SELECT u.id AS user_id, u.qq, COALESCE(c.cnt, 0) AS cnt FROM users u "
+            f"LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM {table} WHERE redeemed = 0 AND sense >= %s GROUP BY user_id) c "
+            f"ON c.user_id = u.id WHERE u.group_id = %s ORDER BY cnt DESC, u.id ASC",
+            (int(threshold), str(group_id)))
+
     def get_user(self, internal_user_id: int) -> Optional[Dict[str, Any]]:
         res = self._execute_query(
             "SELECT id, group_id, qq, coins, entries FROM users WHERE id = %s", (internal_user_id,)

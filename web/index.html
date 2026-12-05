@@ -10,6 +10,7 @@
   :root {
     --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
     --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
+    --bar: #3b82f6;            /* 群排名的柱状条 */
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
@@ -45,10 +46,20 @@
   /* 页签：左右切换栏，激活的与下方白色容器连成一体 */
   .tabs { display: flex; align-items: flex-end; margin: 18px 0 0; }
   .tab {
-    padding: 8px 24px; font-weight: 600; font-size: 16px; background: transparent; color: var(--muted);
+    padding: 13.75px 24px; font-weight: 600; font-size: 16px; background: transparent; color: var(--muted);
     border: 0; border-radius: 10px 10px 0 0;
   }
   .tab.on { background: var(--card); color: var(--text); }
+  /* 「卡」：点开后变成两行，上面是文字，下面均分为 48 / 地偶 */
+  .tabcard { display: flex; flex-direction: column; align-items: stretch; text-align: center; cursor: pointer; padding-bottom: 6px; }
+  .tabcard.on {padding: 0;}
+  .tabcard .tsub { display: flex; margin-top: 4px; overflow: hidden; }
+  .tabcard .tsub button {
+    flex: 1; padding: 2px 14px; font-size: 13px; font-weight: 600; border-radius: 0;
+    background: transparent; color: var(--muted);
+    white-space: nowrap;
+  }
+  .tabcard .tsub button.on { background: var(--accent); color: #fff; }
   .panel { background: var(--card); border-radius: 0 12px 12px 12px; padding: 14px; }
   .panel.second { border-top-left-radius: 12px; }
 
@@ -142,6 +153,16 @@
     margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px;
     text-align: center; color: var(--text);
   }
+  /* 群：带走偶像排名 */
+  .grow { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .gav { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--line); flex: none; }
+  .gr { flex: 1; min-width: 0; height: 36px; display: flex; flex-direction: column; justify-content: space-between; }
+  .gn { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gn.mine { color: var(--accent); }
+  .gline { display: flex; align-items: center; gap: 8px; height: 16px; }
+  .gbar { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .gfill { height: 100%; border-radius: 4px; background: var(--bar); }
+  .gcnt { font-size: 12px; min-width: 2em; text-align: right; color: var(--muted); }
   .subs { display: flex; gap: 8px; margin: 0 0 10px; }
   .subs .chip { padding: 3px 12px; font-size: 13px; }
   .idol-sort { display: flex; gap: 8px; margin: 0 0 10px; }
@@ -187,9 +208,21 @@
   </div>
 
   <div class="tabs">
-    <button class="tab on" id="tab48">48</button>
-    <button class="tab" id="tabIdol">地偶</button>
+    <div class="tab tabcard on" id="tabCard">
+      <div class="tl">卡</div>
+      <div class="tsub" id="cardSub">
+        <button id="tab48" class="on">48</button>
+        <button id="tabIdol">地偶</button>
+      </div>
+    </div>
     <button class="tab" id="tabMarket">市场</button>
+    <div class="tab tabcard" id="tabGroup">
+      <div class="tl">群</div>
+      <div class="tsub" id="groupSub">
+        <button id="grpSub48" class="on">48</button>
+        <button id="grpSubIdol">地偶</button>
+      </div>
+    </div>
     <div class="mode" id="mode">
       <span class="thumb"></span>
       <button id="mBag" class="on">背包</button>
@@ -221,6 +254,12 @@
       <div class="mtitle">求购</div>
       <div id="reqs" class="grid"></div>
       <div id="reqsEmpty" class="empty small" hidden>暂无求购</div>
+    </section>
+
+    <!-- 群：本群所有账号的「带走偶像」数量排名（未兑换且情愫 ≥ 阈值的记录数） -->
+    <section id="group" hidden>
+      <div class="mtitle">带走老婆排名</div>
+      <div id="grpList"></div>
     </section>
 
     <!-- 图鉴：全部成员，未抽到的灰色 -->
@@ -286,6 +325,9 @@
   var groupGrid = null;                             // 当前展开团的卡片容器（就地展开在该团标签之后）
   var cardMeta = {};                                // 'kind:记录id' -> {wid, name}：已有卡牌对应的成员，用于单选时求购
   var ghostSel = null;                              // 图鉴里选中的一张未收集的卡 {kind, wid, name}，只能选一张，用于求购
+  var groupData = null;                             // 群排名数据（用到时才加载）
+  var groupKind = '48';                             // 群排名当前显示：'48' | 'idol'
+  var lastCard = '48';                              // 「卡」里最近用的是 48 还是地偶，从别的页签点回「卡」时恢复
   var market = null;                                // 市场数据（用到时才加载）
   var query = '';                                   // 图鉴搜索词（非空时显示所有匹配的卡牌，隐藏分类标签）
   var SEARCH_LIMIT = 200;
@@ -600,11 +642,11 @@
   }
 
   /* ---------- 总渲染 ---------- */
-  function renderBody() { if (page === 'market') renderMarket(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
+  function renderBody() { if (page === 'market') renderMarket(); else if (page === 'group') renderGroup(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
   function renderDock() {
     var hasSel = selected.size > 0, hasGhost = !!ghostSel;
     $('gain').textContent = gainOf();
-    $('dock').classList.toggle('on', page !== 'market' && (hasSel || hasGhost));
+    $('dock').classList.toggle('on', page !== 'market' && page !== 'group' && (hasSel || hasGhost));
     // 选中已有卡牌：回收价 / 取消 /（仅单张时）上架 / 回收 /（仅单张时）求购；选中未收集的卡：只有一个「求购」
     $('dockT').hidden = !hasSel;
     $('dclear').hidden = !hasSel;
@@ -623,11 +665,16 @@
   }
   function renderModeUI() {
     var m = mode;
+    var isCard = page === '48' || page === 'idol';
+    $('tabCard').classList.toggle('on', isCard);
+    $('cardSub').hidden = !isCard;                           // 点开「卡」后下面一行均分为 48 / 地偶
     $('tab48').classList.toggle('on', page === '48');
     $('tabIdol').classList.toggle('on', page === 'idol');
     $('tabMarket').classList.toggle('on', page === 'market');
-    $('panel').classList.toggle('second', page !== '48');
-    $('mode').hidden = page === 'market';                    // 市场页没有背包 / 图鉴之分
+    $('tabGroup').classList.toggle('on', page === 'group');
+    $('groupSub').hidden = page !== 'group';
+    $('panel').classList.toggle('second', !isCard);
+    $('mode').hidden = !isCard;                              // 市场、群没有背包 / 图鉴之分
     $('mode').classList.toggle('right', m === 'book');
     $('mBag').classList.toggle('on', m === 'bag');
     $('mBook').classList.toggle('on', m === 'book');
@@ -639,11 +686,16 @@
     renderModeUI();
     var m = mode;
     if (page === 'market') {
-      $('bag').hidden = true; $('cat').hidden = true; $('market').hidden = false;
+      $('bag').hidden = true; $('cat').hidden = true; $('market').hidden = false; $('group').hidden = true;
       renderMarket(); renderDock();
       return;
     }
-    $('market').hidden = true;
+    if (page === 'group') {
+      $('bag').hidden = true; $('cat').hidden = true; $('market').hidden = true; $('group').hidden = false;
+      renderGroup(); renderDock();
+      return;
+    }
+    $('market').hidden = true; $('group').hidden = true;
     $('bag').hidden = m !== 'bag';
     $('cat').hidden = m !== 'book';
     if (m === 'bag') renderBag(); else { renderBookTags(); renderBookCards(); }
@@ -672,6 +724,7 @@
   }
   function ensureData() {
     if (page === 'market' && !market) loadMarket();
+    if (page === 'group' && !groupData) loadGroup();
     if (page === 'idol' && !books.idol) loadBook('idol');            // 地偶背包 / 图鉴都需要这份数据
     if (page === '48' && mode === 'book' && !books['48']) loadBook('48');
   }
@@ -681,7 +734,9 @@
   }
   function setPage(p) {
     if (p === page) return;
-    page = p; resetView(); renderMain(); ensureData();
+    page = p; resetView();
+    if (p === '48' || p === 'idol') lastCard = p;
+    renderMain(); ensureData();
   }
   function setMode(m) {
     if (mode === m) return;
@@ -734,7 +789,7 @@
 
   /* ---------- 市场操作 ---------- */
   function invalidateAll() {
-    books['48'] = null; books.idol = null; market = null;
+    books['48'] = null; books.idol = null; market = null; groupData = null;
     reindex('48'); reindex('idol');
     ensureData();
   }
@@ -842,6 +897,46 @@
     $('reqsEmpty').hidden = market.requests.length > 0;
   }
 
+
+  /* ---------- 群：本群带走偶像排名 ---------- */
+  function loadGroup() {
+    return call('group').then(function (d) {
+      if (!d.ok) { toast(d.error || '加载失败'); return; }
+      groupData = d;
+      if (page === 'group') renderGroup();
+    }).catch(function () { toast('网络错误'); });
+  }
+  function setGroupKind(k) {
+    if (groupKind === k) return;
+    groupKind = k; renderGroup();
+  }
+  function renderGroup() {
+    $('grpSub48').classList.toggle('on', groupKind === '48');
+    $('grpSubIdol').classList.toggle('on', groupKind === 'idol');
+    var box = $('grpList'); box.textContent = '';
+    if (!groupData) { box.appendChild(el('div', 'empty small', '加载中…')); return; }
+    var list = groupData.kinds[groupKind] || [];
+    if (!list.length) { box.appendChild(el('div', 'empty small', '本群还没有注册账号')); return; }
+    var max = list.reduce(function (m, u) { return Math.max(m, u.cnt); }, 0);   // 柱状条按最大值分配长度
+    list.forEach(function (u) {
+      var row = el('div', 'grow');
+      var av = el('img', 'gav'); av.alt = ''; av.loading = 'lazy';
+      av.setAttribute('referrerpolicy', 'no-referrer');
+      av.onerror = function () { av.onerror = null; av.src = DEFAULT_AVATAR; };
+      av.src = u.avatar || DEFAULT_AVATAR;
+      var right = el('div', 'gr');
+      var name = el('div', 'gn' + (u.mine ? ' mine' : ''), u.nick); name.title = u.nick;
+      var line = el('div', 'gline');
+      var bar = el('div', 'gbar'), fill = el('div', 'gfill');
+      fill.style.width = (max > 0 ? u.cnt / max * 100 : 0) + '%';
+      bar.appendChild(fill);
+      line.appendChild(bar); line.appendChild(el('span', 'gcnt', String(u.cnt)));   // 数量标签只显示数字
+      right.appendChild(name); right.appendChild(line);
+      row.appendChild(av); row.appendChild(right);
+      box.appendChild(row);
+    });
+  }
+
   /* ---------- 事件 ---------- */
   var searchTimer = null;
   $('q').addEventListener('input', function () {
@@ -855,6 +950,10 @@
   $('tab48').onclick = function () { setPage('48'); };
   $('tabIdol').onclick = function () { setPage('idol'); };
   $('tabMarket').onclick = function () { setPage('market'); };
+  $('tabGroup').onclick = function () { setPage('group'); };
+  $('tabCard').onclick = function () { if (page !== '48' && page !== 'idol') setPage(lastCard); };   // 已在「卡」里时，由下面的 48 / 地偶切换
+  $('grpSub48').onclick = function () { setGroupKind('48'); };
+  $('grpSubIdol').onclick = function () { setGroupKind('idol'); };
   $('mBag').onclick = function () { setMode('bag'); };
   $('mBook').onclick = function () { setMode('book'); };
   $('sortSense').onclick = function () {

@@ -88,7 +88,12 @@ class MemberNames:
             return qq, ""
 
     async def _fetch_many(self, bot, group_id: str, qqs: List[str]):
-        return await asyncio.gather(*(self._fetch_one(bot, group_id, q) for q in qqs))
+        sem = asyncio.Semaphore(10)          # 群很大时不要一次性并发太多请求
+
+        async def one(q):
+            async with sem:
+                return await self._fetch_one(bot, group_id, q)
+        return await asyncio.gather(*(one(q) for q in qqs))
 
     # ---------------- 刷新 / 查询 ----------------
 
@@ -106,7 +111,7 @@ class MemberNames:
             return
         try:
             fut = asyncio.run_coroutine_threadsafe(self._fetch_many(bot, group_id, stale), self.loop)
-            results = fut.result(timeout=15)
+            results = fut.result(timeout=30)
         except Exception as e:
             logger.error(f"获取群成员昵称失败: {e}")
             return
