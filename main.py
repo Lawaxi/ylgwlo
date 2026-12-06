@@ -7,7 +7,7 @@ from astrbot.api import logger, AstrBotConfig
 from .wife_handler import WifeHandler
 from .config import Config
 from .database import Database
-from .schedule_task import WifeLotterySchedule
+from .schedule_task import WifeLotterySchedule, parse_hhmm, get_tz
 from .web_server import WebServer, WEB_GROUP_ID
 
 
@@ -43,8 +43,10 @@ class WifeLotteryPlugin(Star):
         self.web.members.bot_getter = self._get_platform_bot
         self.web.start()
 
-        self.schedule = WifeLotterySchedule(self.handler)
-        asyncio.create_task(self.schedule.start())
+        reset_time = parse_hhmm(self.cfg.get("reset_time", "08:00"))
+        tz = get_tz(str(self.cfg.get("reset_timezone", "Asia/Shanghai")).strip())
+        self.schedule = WifeLotterySchedule(self.handler, reset_time, tz)
+        self._schedule_task = asyncio.create_task(self.schedule.start())
 
         logger.info("YLG48 Wife Lottery 插件已加载")
 
@@ -195,4 +197,5 @@ class WifeLotteryPlugin(Star):
             logger.error(f"防撤回处理错误: {e}", exc_info=True)
 
     async def terminate(self):
+        self.schedule.stop()
         await asyncio.to_thread(self.web.stop)

@@ -5,7 +5,7 @@ from typing import Dict, List
 import astrbot.api.message_components as Comp
 from astrbot.api import logger
 from .models import WifeRecord, UserWifeReport, UserMaxSenseReport, Wish
-from .utils import WifeUtil, Chance, RankUtil
+from .utils import WifeUtil, RankUtil
 
 
 class WifeHandler:
@@ -16,6 +16,7 @@ class WifeHandler:
         self.cfg = cfg
         
         self.last_time: Dict[int, int] = {}
+        self.burst_used: set = set()
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
         self.star_in_birthday: List[str] = []
@@ -71,36 +72,35 @@ class WifeHandler:
                 ])
                 return
 
-            chance = Chance.get_user_chance(internal_user_id)
+            chance = self.db.get_entries(internal_user_id)
             first = False
             use_chance = False
             
             current_time = int(time.time())
             
-            if internal_user_id in self.last_time:
-                time_between = current_time - self.last_time[internal_user_id]
-                two_hours = 2 * 3600
-                
-                if time_between < two_hours:
-                    if chance > 0 and Chance.reduce(internal_user_id) != -1:
-                        chance -= 1
-                        use_chance = True
-                    else:
-                        wait_msg = WifeUtil.get_changing_time_bet(self.last_time[internal_user_id])
-                        yield event.chain_result([
-                            Comp.At(qq=user_id),
-                            Comp.Plain(f"\n{wait_msg}")
-                        ])
-                        return
+            last = self.last_time.get(internal_user_id)
+            two_hours = 2 * 3600
+            
+            if last is not None and current_time - last < two_hours:
+                if chance > 0 and self.db.consume_entry(internal_user_id):
+                    chance -= 1
+                    use_chance = True
                 else:
-                    self.last_time[internal_user_id] = current_time
+                    wait_msg = WifeUtil.get_changing_time_bet(last)
+                    yield event.chain_result([
+                        Comp.At(qq=user_id),
+                        Comp.Plain(f"\n{wait_msg}")
+                    ])
+                    return
+            elif last is None and internal_user_id not in self.burst_used:
+                self.burst_used.add(internal_user_id)
             else:
-                if group_id not in self.group_update:
-                    self.group_update.append(group_id)
-                    self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
-                    first = True
-                
-                self.last_time[internal_user_id] = current_time - 2 * 3600
+                self.last_time[internal_user_id] = current_time
+            
+            if group_id not in self.group_update:
+                self.group_update.append(group_id)
+                self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
+                first = True
             
             wife_obj = None
             if Wish.contains(internal_user_id):
@@ -212,7 +212,7 @@ class WifeHandler:
             if city:
                 msg_parts.append(Comp.Plain(f"\n城市：{city}"))
 
-            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time[internal_user_id])}"))
+            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time.get(internal_user_id, 0))}"))
             
             if chance > 0 or use_chance:
                 if use_chance:
@@ -245,15 +245,15 @@ class WifeHandler:
                 Comp.At(qq=user_id),
                 Comp.Plain(f"\n{self._get_msg('lotteryErrorMsg', '抽奖出错，请稍后再试')}")
             ])
-    
+
     def wo_de_lao_po(self, user_id: int, group_id: int) -> str:
         try:
             internal_user_id = self.db.get_user_id_by_numbers(group_id, user_id)
-            
+    
             output = f"\nuid: {internal_user_id:05d}"
-            
+    
             all_records = self.db.get_all_records_by_user_id(internal_user_id)
-            
+    
             records = [
                 WifeRecord(
                     user_id=r.get("user_id"),
@@ -266,40 +266,40 @@ class WifeHandler:
                 )
                 for r in all_records
             ]
-            
+    
             report = UserWifeReport(records)
-            
+    
             bring_threshold = self.cfg.get("bring_threshold", 80) if self.cfg else 80
-            
+    
             if report.get_total_bring() == 0:
                 output += f"\n共抽 {report.get_total()} 次"
                 output += f"\n{self._get_msg('dataVoidOut', '你还没有老婆~ 情愫达到 %d%% 才可以带走捏', bring_threshold)}"
             else:
                 wives_by_count = report.get_wives()
                 wives_by_sense = report.get_wives_sort_by_sense()
-                
+    
                 first_sense = wives_by_sense[0] if wives_by_sense else None
                 first_count = wives_by_count[0] if wives_by_count else None
-                
-                s_name = first_sense.name if first_sense else "N/A"
-                s_sense = first_sense.sense if first_sense else 0
-                s_count = first_sense.count if first_sense else 0
-                c_name = first_count.name if first_count else "N/A"
-                c_sense = first_count.sense if first_count else 0
-                c_count = first_count.count if first_count else 0
-
-                data_default = '共抽 %d 次，累计带走 %d 人\n最高情愫：%s(%d%%) %d 次\n最多次数：%s(%d%%) %d 次'
-                data_msg = self._get_msg(
-                    'dataOut', data_default,
-                    report.get_total(), report.get_total_bring(),
-                    s_name, s_sense, s_count,
-                    c_name, c_sense, c_count
+    
+                output += self._get_msg(
+                    'dataOut',
+                    '共抽 %d 次，累计带走 %d 人\n最高情愫：%s(%d%%) %d 次\n最多次数：%s(%d%%) %d 次',
+                    report.get_total(),
+                    report.get_total_bring(),
+                    first_sense.name if first_sense else "N/A",
+                    first_sense.sense if first_sense else 0,
+                    first_sense.count if first_sense else 0,
+                    first_count.name if first_count else "N/A",
+                    first_count.sense if first_count else 0,
+                    first_count.count if first_count else 0,
                 )
-                output += f"\n{data_msg}"
-            
+    
             output += "\n---------------------------\n"
-            max_sense_records = self.db.get_all_records_that_max_sense(internal_user_id, group_id)
-            
+    
+            max_sense_records = self.db.get_all_records_that_max_sense(
+                internal_user_id, group_id
+            )
+    
             sense_records = [
                 WifeRecord(
                     user_id=r.get("user_id"),
@@ -311,19 +311,29 @@ class WifeHandler:
                     timestamp=r.get("timestamp", 0)
                 )
                 for r in max_sense_records
+                if not r.get("redeemed")
             ]
-            
+    
             max_sense_report = UserMaxSenseReport(sense_records)
-            
+    
             if max_sense_report.get_total() == 0:
-                output += f"{self._get_msg('noSenseKingMsg', '您不是任何小偶像的情愫王')}"
+                output += self._get_msg(
+                    'noSenseKingMsg', '您不是任何小偶像的情愫王'
+                )
             else:
                 wives_list = max_sense_report.get_wives()[:3]
-                wives_display = " | ".join([f"{w.name}({w.sense}%)" for w in wives_list])
-                output += f"{self._get_msg('senseKingMsg', '您是 %d 位小偶像的情愫王：\n%s', max_sense_report.get_total(), wives_display)}"
-            
+                wives_display = " | ".join(
+                    [f"{w.name}({w.sense}%)" for w in wives_list]
+                )
+                output += self._get_msg(
+                    'senseKingMsg',
+                    '您是 %d 位小偶像的情愫王：\n%s',
+                    max_sense_report.get_total(),
+                    wives_display
+                )
+    
             return output
-        
+    
         except Exception as e:
             return f"\n{self._get_msg('errorMsg', '系统错误，请稍后再试')}"
     
@@ -430,11 +440,12 @@ class WifeHandler:
     
     def reset_daily(self):
         self.group_update.clear()
-        Chance.reset_all()
+        self.last_time.clear()
+        self.burst_used.clear()
     
     def reset_user(self, user_id: int):
-        if user_id in self.last_time:
-            del self.last_time[user_id]
+        self.last_time.pop(user_id, None)
+        self.burst_used.discard(user_id)
     
     def reset_birthday_list(self):
         self.star_in_birthday.clear()

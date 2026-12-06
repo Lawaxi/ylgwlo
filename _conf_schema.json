@@ -54,11 +54,6 @@
     "description": "情愫王信息格式",
     "default": "当前情愫王：%s [%d%%]"
   },
-  "birthdayMsg": {
-    "type": "string",
-    "description": "生日提示",
-    "default": "生日当天抽中成员，coins+20"
-  },
   "starDataNotLoadedMsg": {
     "type": "string",
     "description": "星数据未加载提示",
@@ -168,6 +163,16 @@
     "type": "int",
     "description": "带走老婆的最低情愫值",
     "default": 80
+  },
+  "reset_time": {
+    "type": "string",
+    "description": "每日重置时间（HH:MM，24小时制），重置「每日第一」奖励与特殊抽奖次数",
+    "default": "08:00"
+  },
+  "reset_timezone": {
+    "type": "string",
+    "description": "每日重置所用时区（IANA 名称，如 Asia/Shanghai；留空则使用服务器本地时区）",
+    "default": "Asia/Shanghai"
   },
   "web_enable": {
     "type": "bool",

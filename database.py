@@ -105,6 +105,7 @@ class Database:
             qq VARCHAR(64) NOT NULL,
             coins INT DEFAULT 0,
             city_range VARCHAR(255) NOT NULL DEFAULT '',
+            entries INT NOT NULL DEFAULT 0,
             UNIQUE KEY group_qq (group_id, qq)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """
@@ -119,6 +120,7 @@ class Database:
             sense INT DEFAULT 0,
             is_wish TINYINT DEFAULT 0,
             timestamp BIGINT NOT NULL,
+            redeemed TINYINT(1) NOT NULL DEFAULT 0,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """
@@ -136,11 +138,20 @@ class Database:
 
         self._execute_update(user_table)
         # 兼容已存在的 users 表：补充 city_range 列
+        if not self._execute_query("SHOW COLUMNS FROM users LIKE 'entries'"):
+            self._execute_update(
+                "ALTER TABLE users ADD COLUMN entries INT NOT NULL DEFAULT 0"
+            )
         if not self._execute_query("SHOW COLUMNS FROM users LIKE 'city_range'"):
             self._execute_update(
                 "ALTER TABLE users ADD COLUMN city_range VARCHAR(255) NOT NULL DEFAULT ''"
             )
         self._execute_update(record_table)
+        # 兼容已存在的抽奖记录表：补充 redeemed 列
+        if not self._execute_query("SHOW COLUMNS FROM idol_lottery_records LIKE 'redeemed'"):
+            self._execute_update(
+                "ALTER TABLE idol_lottery_records ADD COLUMN redeemed TINYINT(1) NOT NULL DEFAULT 0"
+            )
         self._execute_update(wish_table)
         print("【成功】所有数据库表结构检查/初始化顺利完成！")
 
@@ -161,6 +172,14 @@ class Database:
             return int(res[0]['id'])
             
         return 0
+
+    def get_entries(self, internal_user_id: int) -> int:
+        res = self._execute_query("SELECT entries FROM users WHERE id = %s", (internal_user_id,))
+        return int(res[0]['entries']) if res else 0
+
+    def consume_entry(self, internal_user_id: int) -> bool:
+        sql = "UPDATE users SET entries = entries - 1 WHERE id = %s AND entries > 0"
+        return self._execute_update(sql, (internal_user_id,)) > 0
 
     def get_city_range(self, internal_user_id: int) -> str:
         """获取用户设置的抽取城市范围，未设置返回空字符串"""
@@ -264,11 +283,11 @@ class Database:
         self,
         internal_user_id: int
     ) -> List[Dict[str, Any]]:
-        """获取用户全部抽奖记录"""
+        """获取用户未兑换的抽奖记录"""
         sql = """
         SELECT *
         FROM idol_lottery_records
-        WHERE user_id = %s
+        WHERE user_id = %s AND redeemed = 0
         ORDER BY timestamp DESC
         """
         return self._execute_query(sql, (internal_user_id,))
