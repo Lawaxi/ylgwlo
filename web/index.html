@@ -163,6 +163,9 @@
   .gbar { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
   .gfill { height: 100%; border-radius: 4px; background: var(--bar); }
   .gcnt { font-size: 12px; min-width: 2em; text-align: right; color: var(--muted); }
+  .gd { font-size: 12px; line-height: 16px; color: var(--muted); }
+  .gav.up { object-position: center 15%; }          /* 历史 UP 池：成员照片裁成圆形，取偏上的脸部 */
+  .grow > .gcnt { min-width: 3em; }
   .subs { display: flex; gap: 8px; margin: 0 0 10px; }
   .subs .chip { padding: 3px 12px; font-size: 13px; }
   .idol-sort { display: flex; gap: 8px; margin: 0 0 10px; }
@@ -933,6 +936,26 @@
       line.appendChild(bar); line.appendChild(el('span', 'gcnt', String(u.cnt)));   // 数量标签只显示数字
       right.appendChild(name); right.appendChild(line);
       row.appendChild(av); row.appendChild(right);
+      box.appendChild(row);
+    });
+    if (groupKind === '48') renderUpHistory(box);
+  }
+  // 历史 UP 池（仅 48）：每天本群的 UP 成员，右边是它当天被本群抽到的次数，从近到远
+  function renderUpHistory(box) {
+    box.appendChild(el('div', 'mtitle', '历史UP池'));
+    var up = groupData.up_history || [];
+    if (!up.length) { box.appendChild(el('div', 'empty small', '暂无记录')); return; }
+    up.forEach(function (u) {
+      var row = el('div', 'grow');
+      var av = el('img', 'gav up'); av.alt = ''; av.loading = 'lazy';
+      av.setAttribute('referrerpolicy', 'no-referrer');
+      av.onerror = function () { av.onerror = null; av.src = DEFAULT_AVATAR; };
+      av.src = '../img/' + encodeURIComponent(u.wife_id);
+      var right = el('div', 'gr');
+      var name = el('div', 'gn', u.name); name.title = u.name;
+      right.appendChild(name); right.appendChild(el('div', 'gd', u.day));
+      var cnt = el('span', 'gcnt', u.count + ' 次'); cnt.title = '当天被抽到的次数';
+      row.appendChild(av); row.appendChild(right); row.appendChild(cnt);
       box.appendChild(row);
     });
   }

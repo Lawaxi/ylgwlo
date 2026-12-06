@@ -70,6 +70,16 @@ CREATE TABLE IF NOT EXISTS market_orders (
 """
 
 
+UP_HISTORY_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS up_history (
+    day DATE NOT NULL,
+    group_id VARCHAR(64) NOT NULL,
+    wife_id VARCHAR(100) NOT NULL,
+    PRIMARY KEY (day, group_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+
 class Database:
     def __init__(self, config: Dict[str, Any]):
         self.config = config
@@ -176,6 +186,7 @@ class Database:
             if coins_type is not None and coins_type != 'decimal':
                 self._execute_update("ALTER TABLE users MODIFY COLUMN coins DECIMAL(12,1) NOT NULL DEFAULT 0")
             self._execute_update(MARKET_TABLE_SQL)
+            self._execute_update(UP_HISTORY_TABLE_SQL)
             self.tables_present = {}
             for kind, table in RECORD_TABLES.items():
                 self.tables_present[kind] = self._table_exists(table)
@@ -229,6 +240,33 @@ class Database:
             f"LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM {table} WHERE redeemed = 0 AND sense >= %s GROUP BY user_id) c "
             f"ON c.user_id = u.id WHERE u.group_id = %s ORDER BY cnt DESC, u.id ASC",
             (int(threshold), str(group_id)))
+
+    # ---------------- 历史 UP 池 ----------------
+
+    def save_up_members(self, day, ups: Dict[str, str], overwrite: bool = True):
+        """记录某天各群的 UP 成员（只记日期）；overwrite=False 时已有记录不覆盖"""
+        sql = ("INSERT INTO up_history (day, group_id, wife_id) VALUES (%s, %s, %s) "
+               "ON DUPLICATE KEY UPDATE wife_id = VALUES(wife_id)") if overwrite else \
+              "INSERT IGNORE INTO up_history (day, group_id, wife_id) VALUES (%s, %s, %s)"
+        for gid, sid in ups.items():
+            self._execute_update(sql, (day.isoformat(), str(gid), str(sid)))
+
+    def get_up_history(self, group_id: str, limit: int = 90) -> List[Dict[str, Any]]:
+        """某个群最近的 UP 记录，从近到远"""
+        return self._execute_query(
+            "SELECT day, wife_id FROM up_history WHERE group_id = %s ORDER BY day DESC LIMIT %s",
+            (str(group_id), int(limit)))
+
+    def get_draw_times(self, group_id: str, wife_ids, since_ts: int) -> List[Dict[str, Any]]:
+        """48：本群这些成员自 since_ts 起被抽到的所有记录时间（含已兑换，不含市场交易所得）"""
+        ids = sorted({str(i) for i in wife_ids})
+        if not ids or not self.tables_present.get("48"):
+            return []
+        marks = ",".join(["%s"] * len(ids))
+        return self._execute_query(
+            f"SELECT wife_id, timestamp FROM {RECORD_TABLES['48']} "
+            f"WHERE group_id = %s AND from_market = 0 AND timestamp >= %s AND wife_id IN ({marks})",
+            (str(group_id), int(since_ts), *ids))
 
     def get_user(self, internal_user_id: int) -> Optional[Dict[str, Any]]:
         res = self._execute_query(

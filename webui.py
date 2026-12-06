@@ -5,6 +5,7 @@
 - token 仅保存在内存中，机器人（进程）不重启则始终有效
 """
 import json
+from datetime import date
 import re
 import secrets
 import threading
@@ -70,7 +71,7 @@ class TokenStore:
 
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
-                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None):
+                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None, up_recorder=None):
         self.db = db
         self.host = host
         self.port = int(port)
@@ -80,6 +81,7 @@ class WebUI:
         self.catalog = catalog  # 地偶图鉴（IdolCatalog），可为 None
         self.star_catalog = star_catalog  # 48 图鉴（StarCatalog），可为 None
         self.names = names  # 群成员昵称缓存（MemberNames），可为 None
+        self.up_recorder = up_recorder  # 每日 UP 记录（UpRecorder），可为 None
         self.tokens = TokenStore()
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -268,6 +270,30 @@ class WebUI:
         requests.sort(key=lambda x: (x["name"], x["id"]))
         return {"ok": True, "threshold": self.threshold, "sells": sells, "requests": requests}
 
+    UP_HISTORY_LIMIT = 90
+
+    def _up_history(self, gid: str) -> List[Dict[str, Any]]:
+        """历史 UP 池（48）：每天的 UP 成员，以及它在那一天（重置时间到次日重置时间）被本群抽到的次数
+        （已兑换 / 上架的也算，市场交易所得不算），从近到远"""
+        rec = self.up_recorder
+        if rec is None:
+            return []
+        rows = self.db.get_up_history(gid, self.UP_HISTORY_LIMIT)
+        if not rows:
+            return []
+        days = [r["day"] if isinstance(r["day"], date) else date.fromisoformat(str(r["day"])) for r in rows]
+        windows = [rec.window(d) for d in days]
+        by_wid: Dict[str, List[int]] = {}
+        for x in self.db.get_draw_times(gid, {str(r["wife_id"]) for r in rows}, min(w[0] for w in windows)):
+            by_wid.setdefault(str(x["wife_id"]), []).append(int(x["timestamp"]))
+        out = []
+        for r, d, (start, end) in zip(rows, days, windows):
+            wid = str(r["wife_id"])
+            m = self.star_catalog.lookup(wid) if self.star_catalog is not None else None
+            out.append({"day": d.isoformat(), "wife_id": wid, "name": (m or {}).get("name") or wid,
+                        "count": sum(1 for ts in by_wid.get(wid, []) if start <= ts < end)})
+        return out
+
     def build_group(self, user_id: int) -> Dict[str, Any]:
         """群页面：本群所有账号的「带走偶像」数量排名（48 / 地偶各一份，前端切换）"""
         me = self.db.get_user(user_id)
@@ -285,7 +311,7 @@ class WebUI:
                 "mine": int(r["user_id"]) == user_id,
                 "avatar": AVATAR_URL.format(r["qq"]) if str(r["qq"]).isdigit() else "",
             } for r in lst]
-        return {"ok": True, "threshold": self.threshold, "kinds": kinds}
+        return {"ok": True, "threshold": self.threshold, "kinds": kinds, "up_history": self._up_history(gid)}
 
     def build_request_view(self, user_id: int, request_id: int) -> Tuple[int, Dict[str, Any]]:
         """求购详情页：被求购的卡、求购者、价格，以及当前所有回应"""

@@ -74,6 +74,16 @@
     "description": "市场交易税率（百分数，默认 4 即 4%）：出售成交时卖家实收 价格×(1-税率)，回应求购成交时回应者实收 求购价×(1-税率)，均向下取整到一位小数",
     "default": 4.0
   },
+  "reset_time": {
+    "type": "string",
+    "description": "ylgwlo 插件的每日重置时间（HH:MM，与它的配置保持一致）。本插件在此时间后 1 分钟读取当天的 UP 成员并记录",
+    "default": "08:00"
+  },
+  "reset_timezone": {
+    "type": "string",
+    "description": "重置时间所用的时区（与 ylgwlo 插件保持一致）",
+    "default": "Asia/Shanghai"
+  },
   "noAccountMsg": {
     "type": "string",
     "description": "私聊兑换时无账号提示",

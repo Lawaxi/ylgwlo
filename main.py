@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
@@ -7,6 +8,7 @@ from astrbot.api.star import Context, Star
 from .database import Database
 from .idol_data import IdolCatalog
 from .names import MemberNames
+from .up_recorder import UpRecorder, get_tz, parse_hhmm
 from .star48_data import StarCatalog
 from .webui import LoginFlow, WebUI
 
@@ -38,6 +40,17 @@ class YlgwloRedeemPlugin(Star):
         except RuntimeError:
             pass
 
+        self.up_recorder = UpRecorder(
+            self.db, "up_members.json",
+            parse_hhmm(config.get("reset_time", "08:00")),
+            get_tz(str(config.get("reset_timezone", "Asia/Shanghai") or "").strip()),
+        )
+        self._up_task = None
+        try:
+            self._up_task = asyncio.create_task(self.up_recorder.run())
+        except RuntimeError:
+            logger.error("【UP记录】没有运行中的事件循环，无法启动每日记录任务")
+
         self.webui = None
         self.login = None
         if config.get("web_enable", True):
@@ -52,6 +65,7 @@ class YlgwloRedeemPlugin(Star):
                 catalog=IdolCatalog(str(config.get("idol_data_file", "idol_schoid_json.json") or "idol_schoid_json.json")),
                 star_catalog=StarCatalog(str(config.get("star_data_file", "star_data.json") or "star_data.json")),
                 names=self.names,
+                up_recorder=self.up_recorder,
             )
             if self.webui.start():
                 self.login = LoginFlow(self.db, self.webui)
@@ -196,7 +210,9 @@ class YlgwloRedeemPlugin(Star):
             yield event.plain_result(self.cfg.get("errorMsg", "系统错误，请稍后再试"))
 
     async def terminate(self):
-        """插件卸载/重载时停止 WebUI"""
+        """插件卸载/重载时停止 WebUI 和每日 UP 记录任务"""
+        if self._up_task and not self._up_task.done():
+            self._up_task.cancel()
         try:
             if self.webui:
                 self.webui.stop()
