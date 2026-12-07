@@ -270,6 +270,37 @@ class WebUI:
         requests.sort(key=lambda x: (x["name"], x["id"]))
         return {"ok": True, "threshold": self.threshold, "sells": sells, "requests": requests}
 
+    def build_detail(self, user_id: int, card_type: Any, wife_id: Any) -> Tuple[int, Dict[str, Any]]:
+        """卡牌详情页：成员信息 + 本群情愫排行榜（每张未兑换的卡一行，包括从市场购得的）"""
+        try:
+            card_type = int(card_type)
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "参数错误"}
+        wid = str(wife_id or "").strip()
+        if card_type not in KIND_OF_TYPE or not wid or len(wid) > 100:
+            return 400, {"ok": False, "error": "参数错误"}
+        me = self.db.get_user(user_id)
+        if not me:
+            return 404, {"ok": False, "error": "账号不存在"}
+        kind = KIND_OF_TYPE[card_type]
+        name, img = self._card_info(card_type, wid)
+        cat = self.catalog if card_type == 1 else self.star_catalog
+        meta = cat.meta(wid) if cat is not None else {}
+        if card_type == 1:    # 地偶：地区、团体
+            lines = [("地区", meta.get("region")), ("团体", meta.get("group"))]
+        else:                 # 48：队伍、期数
+            lines = [("队伍", meta.get("team")), ("期数", meta.get("period"))]
+        rows = self.db.get_member_ranking(str(me["group_id"]), kind, wid)
+        names = self.names.get_names(me["group_id"], sorted({str(r["qq"]) for r in rows})) if self.names and rows else {}
+        return 200, {
+            "ok": True, "threshold": self.threshold,
+            "card": {"card_type": card_type, "wife_id": wid, "name": name, "img": img,
+                     "lines": [{"lab": a, "val": b} for a, b in lines if b]},
+            "rows": [{"nick": names.get(str(r["qq"]), str(r["qq"])), "sense": int(r["sense"]),
+                      "mine": int(r["user_id"]) == user_id,
+                      "avatar": AVATAR_URL.format(r["qq"]) if str(r["qq"]).isdigit() else ""} for r in rows],
+        }
+
     UP_HISTORY_LIMIT = 90
 
     def _up_history(self, gid: str) -> List[Dict[str, Any]]:
@@ -443,12 +474,17 @@ def _make_handler(webui: WebUI):
         def do_GET(self):
             try:
                 parts = [p for p in urlsplit(self.path).path.split("/") if p]
+                if len(parts) == 4 and parts[0] == "d" and parts[2] in ("0", "1") and parts[3]:
+                    if self._user_from_token(parts[1]) is None:
+                        return self._invalid_page()
+                    html = (WEB_DIR / "detail.html").read_bytes()
+                    return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
                 if len(parts) == 3 and parts[0] == "r" and parts[2].isdigit():
                     if self._user_from_token(parts[1]) is None:
                         return self._invalid_page()
                     html = (WEB_DIR / "request.html").read_bytes()
                     return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
-                if len(parts) == 3 and parts[0] == "api" and parts[2] in ("market", "request", "request_cards", "group"):
+                if len(parts) == 3 and parts[0] == "api" and parts[2] in ("market", "request", "request_cards", "group", "detail"):
                     uid = self._user_from_token(parts[1])
                     if uid is None:
                         return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
@@ -456,6 +492,10 @@ def _make_handler(webui: WebUI):
                         return self._json(200, webui.build_market(uid))
                     if parts[2] == "group":
                         return self._json(200, webui.build_group(uid))
+                    if parts[2] == "detail":
+                        q = parse_qs(urlsplit(self.path).query)
+                        code, data = webui.build_detail(uid, (q.get("type") or [""])[0], (q.get("id") or [""])[0])
+                        return self._json(code, data)
                     rid = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
                     if not rid.isdigit() or len(rid) > 11:
                         return self._json(400, {"ok": False, "error": "参数错误"})

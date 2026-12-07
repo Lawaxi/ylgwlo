@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>详情</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
+    --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
+    --gold: #f5a623; --silver: #9aa4b2; --bronze: #c98b5b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 16px 14px 40px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  .back { display: inline-block; margin-bottom: 12px; color: var(--accent); text-decoration: none; font-weight: 600; }
+  .panel { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+
+  /* 卡片（与主页同款） */
+  .c { position: relative; background: var(--card); border: 2px solid var(--gray); border-radius: 8px; overflow: hidden; }
+  .c .ph { aspect-ratio: 3 / 4; background: var(--line); }
+  .c.sq .ph { aspect-ratio: 1 / 1; }
+  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .c .meta { padding: 5px 6px 6px; text-align: center; }
+  .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 上方：卡片 + 成员信息，左右排版 */
+  .head { display: flex; gap: 16px; align-items: stretch; }
+  .head .card { width: 120px; flex: none; }
+  .head .right { flex: 1; min-width: 0; }
+  .head .nm { font-size: 20px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 8px; }
+  .info { margin-bottom: 8px; }
+  .info .lab { color: var(--muted); font-size: 13px; }
+  .info .val { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+
+  /* 下方：情愫排行榜 */
+  .stitle { font-weight: 600; margin-bottom: 6px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .rk { width: 28px; text-align: center; font-weight: 600; color: var(--muted); flex: none; }
+  .r1 .rk { color: var(--gold); } .r2 .rk { color: var(--silver); } .r3 .rk { color: var(--bronze); }
+  .av { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--line); flex: none; }
+  .nick { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nick.mine { color: var(--accent); }
+  .sense { font-weight: 600; color: var(--muted); flex: none; }
+  .sense.hi { color: var(--orange); }
+  .empty { text-align: center; color: var(--muted); padding: 24px 0; }
+
+  .fatal { margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px; text-align: center; color: var(--text); }
+  .toast {
+    position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
+    padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 4000;
+  }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <a id="back" class="back" href="#">← 返回</a>
+
+  <div class="panel head">
+    <div class="card" id="card"></div>
+    <div class="right">
+      <div class="nm" id="nm">-</div>
+      <div id="lines"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="stitle">情愫排行榜</div>
+    <div id="list"></div>
+    <div id="empty" class="empty" hidden>还没有人拥有 TA</div>
+  </div>
+</div>
+
+<div class="wrap"><div id="fatal" class="fatal" hidden></div></div>
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  // 页面地址形如 /d/<token>/<type>/<id>（type：0=48，1=地偶）：相对路径前缀由这里推出，兼容反向代理带前缀的情况
+  var segs = location.pathname.split('/').filter(Boolean);
+  var wid = decodeURIComponent(segs.pop()), type = segs.pop(), token = segs.pop();
+  var API = '../../../api/' + token + '/';
+  var HOME = '../../../w/' + token;
+  var DEFAULT_AVATAR = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#d9dce3"/>' +
+    '<circle cx="150" cy="150" r="58" fill="#aeb4c1"/><path d="M40 400c0-82 49-132 110-132s110 50 110 132z" fill="#aeb4c1"/></svg>');
+  var $ = function (id) { return document.getElementById(id); };
+  var toastTimer = null;
+
+  // 返回：优先回到上一页，没有历史记录时回主页
+  $('back').href = HOME;
+  $('back').onclick = function (e) { if (history.length > 1) { e.preventDefault(); history.back(); } };
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2200);
+  }
+  function showFatal(msg) {
+    $('app').hidden = true;
+    var f = $('fatal'); f.hidden = false;
+    f.textContent = msg || '加载失败';
+  }
+
+  // 顶部卡片：与主页相同的样式，地偶 1:1、48 3:4
+  function makeCard(c) {
+    var d = el('div', 'c' + (c.card_type === 1 ? ' sq' : ''));
+    var ph = el('div', 'ph');
+    var img = el('img'); img.alt = ''; img.setAttribute('referrerpolicy', 'no-referrer');
+    img.onerror = function () { img.onerror = null; img.src = DEFAULT_AVATAR; };
+    img.src = (c.card_type === 1 ? c.img : '../../../img/' + encodeURIComponent(c.wife_id)) || DEFAULT_AVATAR;
+    ph.appendChild(img);
+    var meta = el('div', 'meta');
+    meta.appendChild(el('div', 'n', c.name));
+    d.appendChild(ph); d.appendChild(meta);
+    return d;
+  }
+
+  function render(d) {
+    var c = d.card;
+    $('card').textContent = ''; $('card').appendChild(makeCard(c));
+    $('nm').textContent = c.name;
+    var lines = $('lines'); lines.textContent = '';
+    c.lines.forEach(function (x) {                       // 地偶显示地区、团体；48 显示队伍、期数
+      var info = el('div', 'info');
+      info.appendChild(el('div', 'lab', x.lab));
+      info.appendChild(el('div', 'val', x.val));
+      lines.appendChild(info);
+    });
+
+    var list = $('list'); list.textContent = '';
+    d.rows.forEach(function (r, i) {                     // 每张未兑换的卡一行（同一个人有两张就是两行）
+      var row = el('div', 'row' + (i < 3 ? ' r' + (i + 1) : ''));
+      row.appendChild(el('div', 'rk', String(i + 1)));
+      var av = el('img', 'av'); av.alt = ''; av.loading = 'lazy';
+      av.setAttribute('referrerpolicy', 'no-referrer');
+      av.onerror = function () { av.onerror = null; av.src = DEFAULT_AVATAR; };
+      av.src = r.avatar || DEFAULT_AVATAR;
+      var nick = el('div', 'nick' + (r.mine ? ' mine' : ''), r.nick); nick.title = r.nick;
+      row.appendChild(av); row.appendChild(nick);
+      row.appendChild(el('div', 'sense' + (r.sense >= d.threshold ? ' hi' : ''), r.sense + '%'));
+      list.appendChild(row);
+    });
+    $('empty').hidden = d.rows.length > 0;
+  }
+
+  fetch(API + 'detail?type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(wid))
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.ok) { showFatal(d.invalid ? d.error + '，请重新私聊机器人获取兑换链接' : d.error); return; }
+      render(d);
+    })
+    .catch(function () { toast('网络错误'); });
+})();
+</script>
+</body>
+</html>

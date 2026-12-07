@@ -268,6 +268,21 @@ class Database:
             f"WHERE group_id = %s AND from_market = 0 AND timestamp >= %s AND wife_id IN ({marks})",
             (str(group_id), int(since_ts), *ids))
 
+    def get_member_ranking(self, group_id: str, kind: str, wife_id: str) -> List[Dict[str, Any]]:
+        """
+        某个成员在本群的情愫排行榜：本群所有账号名下该成员的全部未兑换（redeemed = 0）记录，
+        一个人有几张就记几行（不只取最高），包括从市场购得的；情愫从高到低。
+        """
+        if not self.tables_present.get(kind):
+            return []
+        table = self._table(kind)
+        return self._execute_query(
+            f"SELECT r.id, r.sense, r.from_market, u.id AS user_id, u.qq FROM {table} r "
+            f"JOIN users u ON u.id = r.user_id "
+            f"WHERE u.group_id = %s AND r.wife_id = %s AND r.redeemed = 0 "
+            f"ORDER BY r.sense DESC, r.timestamp ASC, r.id ASC",
+            (str(group_id), str(wife_id)))
+
     def get_user(self, internal_user_id: int) -> Optional[Dict[str, Any]]:
         res = self._execute_query(
             "SELECT id, group_id, qq, coins, entries FROM users WHERE id = %s", (internal_user_id,)

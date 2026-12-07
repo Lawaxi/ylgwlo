@@ -39,6 +39,7 @@ class IdolCatalog:
         self._mtime = None
         self._regions: List[Dict[str, Any]] = []   # [{name, groups:[{name, members:[{id,name,img}]}]}]
         self._index: Dict[str, Dict[str, Any]] = {}
+        self._meta: Dict[str, Dict[str, str]] = {}      # 成员 id -> {region 地区, group 团体}
         self._error = ""
 
     # ---------------- 加载（文件更新后自动重新读取） ----------------
@@ -68,6 +69,7 @@ class IdolCatalog:
 
             tree: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
             index: Dict[str, Dict[str, Any]] = {}
+            meta: Dict[str, Dict[str, str]] = {}
             for s in data:
                 sid = str(s.get("id", "")).strip()
                 if not sid or sid in index:
@@ -80,6 +82,7 @@ class IdolCatalog:
                 member = {"id": sid, "name": s.get("sn") or sid, "img": _image_url(s.get("img"))}
                 tree.setdefault(region, {}).setdefault(group, []).append(member)
                 index[sid] = member
+                meta[sid] = {"region": region, "group": group}
 
             # 地区按该地区的成员总数从大到小排（相同时保持文件中出现的先后顺序）
             def region_size(name: str) -> int:
@@ -93,7 +96,13 @@ class IdolCatalog:
                     gnames.append(SOLO_GROUP)
                 regions.append({"name": name, "groups": [{"name": g, "members": groups[g]} for g in gnames]})
             self._regions, self._index, self._mtime, self._error = regions, index, mtime, ""
+            self._meta = meta
             logger.info(f"【兑换】已加载地偶数据 {len(index)} 人，{len(regions)} 个地区")
+
+    def meta(self, wid: str) -> Dict[str, str]:
+        """成员的地区 / 团体（详情页用），找不到返回空"""
+        self._load()
+        return self._meta.get(str(wid), {})
 
     def lookup(self, wid: str):
         """按成员 id 取成员（{id, name, img}），找不到返回 None"""

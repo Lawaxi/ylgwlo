@@ -73,7 +73,11 @@
   .c.hi { border-color: var(--orange); }
   .c .ph { aspect-ratio: 3 / 4; background: var(--line); }
   .c.sq .ph { aspect-ratio: 1 / 1; }
-  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover;
+    -webkit-touch-callout: none; 
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-user-drag: none; }
   .c .meta { padding: 5px 6px 6px; text-align: center; }
   .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c .s { font-size: 12px; color: var(--muted); }
@@ -286,10 +290,10 @@
 <div id="dock" class="dock">
   <div class="in">
     <div class="t" id="dockT">回收价：<b id="gain">0.0</b>金币</div>
-    <button id="dclear" class="ghost">取消</button>
     <button id="redeem" class="orange">回收</button>
     <button id="sell">上架</button>
     <button id="reqBtn">求购</button>
+    <button id="detailBtn" class="ghost">详情</button>
   </div>
 </div>
 <div id="modal" class="modal" hidden>
@@ -420,6 +424,23 @@
   }
 
   /* ---------- 通用卡片 ---------- */
+  // 卡牌详情页 /d/<token>/<type>/<id>：type 0=48、1=地偶，id 为成员 id
+  function openDetail(kind, wid) {
+    location.href = '../d/' + token + '/' + (kind === 'idol' ? 1 : 0) + '/' + encodeURIComponent(wid);
+  }
+  // 长按卡片进入详情页；长按触发后吞掉随后的那次点击，避免同时选中卡牌
+  function bindLongPress(d, kind, wid) {
+    var timer = null, fired = false;
+    function start() { fired = false; clearTimeout(timer); timer = setTimeout(function () { fired = true; openDetail(kind, wid); }, 500); }
+    function cancel() { clearTimeout(timer); }
+    d.addEventListener('touchstart', start, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (t) { d.addEventListener(t, cancel); });
+    d.addEventListener('mousedown', start);
+    d.addEventListener('contextmenu', function (e) { e.preventDefault(); });      // 避免长按弹出系统菜单
+    d.addEventListener('click', function (e) {
+      if (fired) { fired = false; e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+  }
   function makeCard(opt) {
     // opt: {square, img, name, sense(null=未抽到), id, locked, kind}
     var ghost = opt.sense === null;
@@ -439,6 +460,7 @@
     meta.appendChild(el('div', 'n', opt.name));
     meta.appendChild(el('div', 's', ghost ? '未抽到' : '情愫 ' + opt.sense + '%'));
     d.appendChild(ph); d.appendChild(meta);
+    if (opt.wid !== undefined && opt.kind) bindLongPress(d, opt.kind, opt.wid);   // 自己的卡 / 未收集的卡都可长按进入详情
     if (ghost) d.onclick = function () { toggleGhost(opt); };   // 未收集的卡：没有选中已有卡牌时可选中一张，用来求购
     if (!ghost) {
       // 右上角小锁：默认打开；点击上锁(1)，再点解锁(0)；系统锁定(2)不可点击
@@ -652,11 +674,11 @@
     var hasSel = selected.size > 0, hasGhost = !!ghostSel;
     $('gain').textContent = gainOf();
     $('dock').classList.toggle('on', page !== 'market' && page !== 'group' && (hasSel || hasGhost));
-    // 选中已有卡牌：回收价 / 取消 /（仅单张时）上架 / 回收 /（仅单张时）求购；选中未收集的卡：只有一个「求购」
+    // 选中已有卡牌：回收价 /（仅单张时）上架 / 回收 /（仅单张时）求购、详情；选中未收集的卡：求购、详情
     $('dockT').hidden = !hasSel;
-    $('dclear').hidden = !hasSel;
     $('sell').hidden = !(hasSel && selected.size === 1);
     $('reqBtn').hidden = !hasGhost;
+    $('detailBtn').hidden = !hasGhost;            // 自己的卡（单张选中）或未收集的卡：最右侧有「详情」
     $('redeem').hidden = !hasSel;
     $('redeem').disabled = busy || !hasSel;
     if (mode === 'bag') $('clear').disabled = selected.size === 0;
@@ -831,6 +853,7 @@
       doAction('request', { kind: g.kind, wife_id: g.wid, price: price }, '求购已发布');
     });
   };
+  $('detailBtn').onclick = function () { if (ghostSel) openDetail(ghostSel.kind, ghostSel.wid); };
   $('mCancel').onclick = closePrice;
   $('mOk').onclick = submitPrice;
   $('mInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
@@ -1001,7 +1024,6 @@
 
   function clearSel() { selected.clear(); ghostSel = null; renderBody(); renderDock(); }
   $('clear').onclick = clearSel;
-  $('dclear').onclick = clearSel;
   $('selLow').onclick = function () {
     bagItems().forEach(function (c) { if (c.sense < threshold() && !c.locked) selected.add(c.id); });
     renderBody(); renderDock();

@@ -41,6 +41,7 @@ class StarCatalog:
         self._mtime = None
         self._error = ""
         self._index: Dict[str, Dict[str, Any]] = {}
+        self._meta: Dict[str, Dict[str, str]] = {}      # 成员 id -> {team 队伍, period 期数}
         self._groups: Dict[str, List[Dict[str, Any]]] = {"team": [], "period": []}
 
         self._generations = self._read_json("generations.json", {})
@@ -85,6 +86,7 @@ class StarCatalog:
                 return
 
             index: Dict[str, Dict[str, Any]] = {}
+            meta: Dict[str, Dict[str, str]] = {}
             stars: List[Dict[str, Any]] = []
             for s in data:
                 sid = str(s.get("sid", "")).strip()
@@ -100,9 +102,11 @@ class StarCatalog:
                     "k": f"{name} {s.get('n') or ''} {label} {period}".lower(),
                 }
                 index[sid] = member
+                meta[sid] = {"team": label, "period": period}
                 stars.append({"member": member, "g": (s.get("g") or "").strip(), "label": label, "period": period})
 
             self._index = index
+            self._meta = meta
             self._groups = {"team": self._group_by_team(stars), "period": self._group_by_period(stars)}
             self._mtime, self._error = mtime, ""
             logger.info(f"【兑换】已加载 48 成员数据 {len(index)} 人")
@@ -156,6 +160,11 @@ class StarCatalog:
         unknown = sorted(p for p in buckets if p not in order and p != OTHER_PERIOD)       # 不在表中的排在最末尾
         names = known + unknown + ([OTHER_PERIOD] if OTHER_PERIOD in buckets else [])
         return [{"name": p, "style": "", "members": buckets[p]} for p in names]
+
+    def meta(self, wid: str) -> Dict[str, str]:
+        """成员的队伍 / 期数（详情页用），找不到返回空"""
+        self._load()
+        return self._meta.get(str(wid), {})
 
     def lookup(self, wid: str):
         """按成员 id 取成员（{id, name, k}），找不到返回 None"""
