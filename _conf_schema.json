@@ -7,27 +7,47 @@
   "lottery": {
     "type": "string",
     "description": "抽奖指令",
-    "default": "来个老婆,换个老婆"
+    "default": "来个老婆2,换个老婆2"
   },
   "data": {
     "type": "string",
     "description": "数据查询指令",
-    "default": "我的老婆"
+    "default": "我的老婆2"
   },
   "wish": {
     "type": "string",
     "description": "许愿指令",
-    "default": "许愿"
+    "default": "许愿2"
   },
   "set": {
     "type": "string",
     "description": "设置抽取城市范围指令（例：设置 北京上海广州，留空参数则取消限制）",
-    "default": "设置"
+    "default": "设置2"
   },
   "rank": {
     "type": "string",
     "description": "排名查询指令",
-    "default": "排名"
+    "default": "排名2"
+  },
+  "pick_timeout": {
+    "type": "int",
+    "description": "选卡超时时间（秒），超时未选则作废，不消耗冷却和次数",
+    "default": 120
+  },
+  "pickPromptMsg": {
+    "type": "string",
+    "description": "抽出 6 张卡片后的选卡提示（%d 为超时秒数）",
+    "default": "已为您抽出 6 张卡片，请回复数字 1-6 选择一张（%d 秒内有效）"
+  },
+  "pickPendingMsg": {
+    "type": "string",
+    "description": "已有进行中的抽卡时再次发起的提示（%d 为剩余秒数）",
+    "default": "您有一场抽卡正在进行，请回复数字 1-6 选择一张卡片（剩余 %d 秒）"
+  },
+  "pickExpiredMsg": {
+    "type": "string",
+    "description": "选卡超时提示",
+    "default": "选卡已超时，本次未消耗冷却和次数，请重新抽取"
   },
   "firstCoinMsg": {
     "type": "string",

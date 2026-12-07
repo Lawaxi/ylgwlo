@@ -37,6 +37,8 @@ class WifeLotteryPlugin(Star):
         self.config = Config(self.cfg)
         self.db = Database(db_config)
         self.handler = WifeHandler(self.config, self.db, self.cfg)
+        # 选卡结果图通过 AstrBot 的 html_render 绘制
+        self.handler.html_render = self.html_render
         
         self.web = WebServer(self.config, self.db, self.cfg)
         self.web.members.loop = asyncio.get_running_loop()
@@ -93,6 +95,15 @@ class WifeLotteryPlugin(Star):
                 self.msg_id_order.append(msg_id)
 
         try:
+            # 抽卡会话中，用户回复 1-6 选择卡片
+            pick = self.handler.parse_pick(text)
+            if pick and self.handler.has_session(user_id, group_id):
+                async for result in self.handler.choose_card(user_id, group_id, pick, event):
+                    yield result
+                event.stop_event()
+                return
+
+            # 发起抽卡：抽出 6 张卡片，等待用户选择
             if text in self.config.get_lottery_commands():
                 async for result in self.handler.lai_ge_lao_po(user_id, group_id, event):
                     yield result

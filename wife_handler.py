@@ -6,6 +6,7 @@ import astrbot.api.message_components as Comp
 from astrbot.api import logger
 from .models import WifeRecord, UserWifeReport, UserMaxSenseReport, Wish
 from .utils import WifeUtil, RankUtil
+from .card_render import render_cards
 
 
 class WifeHandler:
@@ -20,7 +21,16 @@ class WifeHandler:
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
         self.star_in_birthday: List[str] = []
-        
+
+        # 抽卡会话：(group_id, user_id) -> {cards, internal_user_id, created, expire}
+        self.sessions: Dict[tuple, Dict] = {}
+        try:
+            self.pick_timeout = int(self.cfg.get("pick_timeout", 120)) if self.cfg else 120
+        except (TypeError, ValueError):
+            self.pick_timeout = 120
+        # 由 main.py 注入（Star.html_render）
+        self.html_render = None
+
         try:
             wishes = self.db.get_all_wishes()
             Wish.restore([
@@ -51,10 +61,105 @@ class WifeHandler:
     def download_star_data(self) -> str:
         return self.config.download_star_data()
     
+    # ---------- 抽卡会话 ----------
+
+    @staticmethod
+    def parse_pick(text: str) -> int:
+        """把用户回复解析为 1-6 的选择；不是单个数字 1-6 则返回 0"""
+        t = (text or "").strip().translate(str.maketrans("１２３４５６", "123456"))
+        return int(t) if t in ("1", "2", "3", "4", "5", "6") else 0
+
+    def has_session(self, user_id, group_id) -> bool:
+        return (str(group_id), str(user_id)) in self.sessions
+
+    def _purge_sessions(self, now: float):
+        limit = max(self.pick_timeout * 5, 600)
+        for key in [k for k, s in self.sessions.items() if now - s["created"] > limit]:
+            self.sessions.pop(key, None)
+
+    def _gate(self, internal_user_id: int, commit: bool) -> dict:
+        """
+        冷却/次数判定（逻辑同原来的抽奖）。
+        commit=False 只判断能不能抽，不改任何状态；commit=True 才真正扣除冷却/次数。
+        """
+        chance = self.db.get_entries(internal_user_id)
+        use_chance = False
+        current_time = int(time.time())
+        last = self.last_time.get(internal_user_id)
+
+        if last is not None and current_time - last < 2 * 3600:
+            if chance > 0:
+                if commit:
+                    if not self.db.consume_entry(internal_user_id):
+                        return {"ok": False, "wait_msg": WifeUtil.get_changing_time_bet(last)}
+                    chance -= 1
+                use_chance = True
+            else:
+                return {"ok": False, "wait_msg": WifeUtil.get_changing_time_bet(last)}
+        elif last is None and internal_user_id not in self.burst_used:
+            if commit:
+                self.burst_used.add(internal_user_id)
+        else:
+            if commit:
+                self.last_time[internal_user_id] = current_time
+
+        return {"ok": True, "chance": chance, "use_chance": use_chance}
+
+    def _roll_one(self, internal_user_id: int, group_id, candidates: List[Dict]) -> Dict:
+        """随机出一张卡片（人 + 情愫值），逻辑同原来的单次抽奖（含许愿倾斜）"""
+        wife_obj = None
+        if Wish.contains(internal_user_id):
+            wish = Wish.get(internal_user_id)
+            target_star = self.config.get_star_by_id(wish.get_target())
+            if target_star:
+                if target_star.get("type") == 0:
+                    group_chance = 0.5 if wish.get_time_last() <= 1 else 0.06
+                    if random.random() < group_chance:
+                        same_group = [
+                            st for st in candidates
+                            if st.get("type") == 0 and st.get("gn") == target_star.get("gn")
+                        ]
+                        if same_group:
+                            wife_obj = random.choice(same_group)
+                elif random.random() < 0.06:
+                    wife_obj = target_star
+        if wife_obj is None:
+            wife_obj = random.choice(candidates)
+
+        wife_id = str(wife_obj.get("id", ""))
+        wife_name = self.config.get_display_name(wife_obj) or "未知"
+
+        max_sense_record = self.db.get_max_sense_record(wife_id, group_id)
+        hq = max_sense_record.get("sense", 0) if max_sense_record else 0
+        max_sense_val = 101 if hq < 100 else hq + 11
+        sense = random.randint(1, max_sense_val)
+
+        return {"star": wife_obj, "id": wife_id, "name": wife_name, "sense": sense}
+
+    def _roll_cards(self, internal_user_id: int, group_id, candidates: List[Dict]) -> List[Dict]:
+        return [self._roll_one(internal_user_id, group_id, candidates) for _ in range(6)]
+
     async def lai_ge_lao_po(self, user_id: int, group_id: int, event):
+        """第一步：发起抽卡会话。抽出 6 张卡片并保存，不公布内容，等待用户回复 1-6"""
         try:
+            key = (str(group_id), str(user_id))
+            now = time.time()
+            self._purge_sessions(now)
+
+            sess = self.sessions.get(key)
+            if sess and now < sess["expire"]:
+                yield event.chain_result([
+                    Comp.At(qq=user_id),
+                    Comp.Plain("\n" + self._get_msg(
+                        'pickPendingMsg',
+                        '您有一场抽卡正在进行，请回复数字 1-6 选择一张卡片（剩余 %d 秒）',
+                        int(sess["expire"] - now) + 1
+                    ))
+                ])
+                return
+
             internal_user_id = self.db.get_user_id_by_numbers(group_id, user_id)
-            
+
             star_data = self.config.get_star_data()
             if not star_data:
                 yield event.chain_result([
@@ -72,76 +177,98 @@ class WifeHandler:
                 ])
                 return
 
-            chance = self.db.get_entries(internal_user_id)
+            # 只检查能不能抽，冷却/次数在用户选完卡之后才扣除
+            gate = self._gate(internal_user_id, commit=False)
+            if not gate["ok"]:
+                yield event.chain_result([
+                    Comp.At(qq=user_id),
+                    Comp.Plain(f"\n{gate['wait_msg']}")
+                ])
+                return
+
+            cards = await asyncio.to_thread(self._roll_cards, internal_user_id, group_id, candidates)
+            self.sessions[key] = {
+                "cards": cards,
+                "internal_user_id": internal_user_id,
+                "created": now,
+                "expire": now + self.pick_timeout,
+            }
+
+            yield event.chain_result([
+                Comp.At(qq=user_id),
+                Comp.Plain("\n" + self._get_msg(
+                    'pickPromptMsg',
+                    '已为您抽出 6 张卡片，请回复数字 1-6 选择一张（%d 秒内有效）',
+                    self.pick_timeout
+                ))
+            ])
+
+        except Exception as e:
+            logger.error(f"【发起抽卡出错】{e}", exc_info=True)
+            yield event.chain_result([
+                Comp.At(qq=user_id),
+                Comp.Plain(f"\n{self._get_msg('lotteryErrorMsg', '抽奖出错，请稍后再试')}")
+            ])
+
+    async def choose_card(self, user_id: int, group_id: int, index: int, event):
+        """第二步：用户回复 1-6 后，结算选中的那张卡片，并发送 6 张卡片的汇总图"""
+        key = (str(group_id), str(user_id))
+        sess = self.sessions.pop(key, None)
+        if not sess:
+            return
+
+        try:
+            if time.time() > sess["expire"]:
+                yield event.chain_result([
+                    Comp.At(qq=user_id),
+                    Comp.Plain("\n" + self._get_msg(
+                        'pickExpiredMsg', '选卡已超时，本次未消耗冷却和次数，请重新抽取'
+                    ))
+                ])
+                return
+
+            internal_user_id = sess["internal_user_id"]
+            cards = sess["cards"]
+            picked = cards[index - 1]
+
+            # 选定后才真正消耗一次冷却期或次数
+            gate = self._gate(internal_user_id, commit=True)
+            if not gate["ok"]:
+                yield event.chain_result([
+                    Comp.At(qq=user_id),
+                    Comp.Plain(f"\n{gate['wait_msg']}")
+                ])
+                return
+            chance = gate["chance"]
+            use_chance = gate["use_chance"]
+
             first = False
-            use_chance = False
-            
-            current_time = int(time.time())
-            
-            last = self.last_time.get(internal_user_id)
-            two_hours = 2 * 3600
-            
-            if last is not None and current_time - last < two_hours:
-                if chance > 0 and self.db.consume_entry(internal_user_id):
-                    chance -= 1
-                    use_chance = True
-                else:
-                    wait_msg = WifeUtil.get_changing_time_bet(last)
-                    yield event.chain_result([
-                        Comp.At(qq=user_id),
-                        Comp.Plain(f"\n{wait_msg}")
-                    ])
-                    return
-            elif last is None and internal_user_id not in self.burst_used:
-                self.burst_used.add(internal_user_id)
-            else:
-                self.last_time[internal_user_id] = current_time
-            
             if group_id not in self.group_update:
                 self.group_update.append(group_id)
                 self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
                 first = True
-            
-            wife_obj = None
-            if Wish.contains(internal_user_id):
-                wish = Wish.get(internal_user_id)
-                target_star = self.config.get_star_by_id(wish.get_target())
-                if target_star:
-                    if target_star.get("type") == 0:
-                        group_chance = 0.5 if wish.get_time_last() <= 1 else 0.06
-                        if random.random() < group_chance:
-                            same_group = [
-                                st for st in candidates
-                                if st.get("type") == 0 and st.get("gn") == target_star.get("gn")
-                            ]
-                            if same_group:
-                                wife_obj = random.choice(same_group)
-                    elif random.random() < 0.06:
-                        wife_obj = target_star
-            if wife_obj is None:
-                wife_obj = random.choice(candidates)
-            wife_id = str(wife_obj.get("id", ""))
-            wife_name = self.config.get_display_name(wife_obj) or "未知"
-            
+
+            wife_obj = picked["star"]
+            wife_id = picked["id"]
+            wife_name = picked["name"]
+            sense = picked["sense"]
+
             max_sense_record = self.db.get_max_sense_record(wife_id, group_id)
             hq = max_sense_record.get("sense", 0) if max_sense_record else 0
-            
-            max_sense_val = 101 if hq < 100 else hq + 11
-            sense = random.randint(1, max_sense_val)
-            
+
             bring_threshold = self.cfg.get("bring_threshold", 80) if self.cfg else 80
             if sense > bring_threshold:
                 self.db.add_coins(internal_user_id, 1, 4, "带走老婆")
-            
+
             wish_msg = ""
             wish_success = False
-            
+
             if Wish.contains(internal_user_id):
                 wish = Wish.get(internal_user_id)
                 target = wish.get_target()
                 target_name = self.config.get_name_by_id(target)
                 wish_success = wish.match(wife_id)
-                
+
                 if wish_success:
                     self.db.add_coins(internal_user_id, 20, 2, "许愿成功")
                     self.last_wish_target[internal_user_id] = target
@@ -160,16 +287,17 @@ class WifeHandler:
                         )
                     wish_msg = f"\n许愿 {target_name} 失败，您可以重新许愿。" if time_last == 0 \
                             else f"\n当前许愿 {target_name} 剩余 {time_last} 次。"
-            
+
+            # 只记录选中的这一张
             self.db.append_lottery_record(
-                group_id, 
-                internal_user_id, 
-                wife_id, 
-                wife_name, 
-                sense, 
+                group_id,
+                internal_user_id,
+                wife_id,
+                wife_name,
+                sense,
                 wish_success
             )
-            
+
             hq_user_id = None
             if sense > hq:
                 hq = sense
@@ -177,11 +305,11 @@ class WifeHandler:
             else:
                 if max_sense_record:
                     hq_user_id = max_sense_record.get("qq")
-            
+
             birthday = wife_id in self.star_in_birthday
             if birthday:
                 self.db.add_coins(internal_user_id, 20, 3, "在成员生日时抽中")
-            
+
             msg_parts = [
                 Comp.At(qq=user_id),
                 Comp.Plain(
@@ -191,35 +319,28 @@ class WifeHandler:
                 )
             ]
 
-            image_url = self.config.get_image_url(wife_obj)
-            if image_url:
-                try:
-                    import requests
-                    headers = {
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                    }
-                    resp = await asyncio.to_thread(
-                        requests.get, image_url, headers=headers, timeout=5
-                    )
-                    if resp.status_code == 200:
-                        msg_parts.append(Comp.Image.fromBytes(resp.content))
-                    else:
-                        logger.info(f"【图片下载提示】状态码异常: {resp.status_code}，本次不插入图片")
-                except Exception as img_err:
-                    logger.info(f"【图片下载失败】: {img_err}，已自动跳过图片展示")
+            # 原来的成员图片 -> 临时绘制的 6 卡片汇总图（选中的为橙色边框，显示最终情愫值）
+            display_cards = [dict(c) for c in cards]
+            display_cards[index - 1]["sense"] = sense
+            try:
+                img_comp = await render_cards(self.html_render, self.config, display_cards, index - 1)
+                if img_comp is not None:
+                    msg_parts.append(img_comp)
+            except Exception as img_err:
+                logger.error(f"【卡片图生成失败】{img_err}", exc_info=True)
 
             city = wife_obj.get("city", "")
             if city:
                 msg_parts.append(Comp.Plain(f"\n城市：{city}"))
 
             msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time.get(internal_user_id, 0))}"))
-            
+
             if chance > 0 or use_chance:
                 if use_chance:
                     msg_parts.append(Comp.Plain(f"\n{self._get_msg('useChanceMsg', '使用 1 次，剩余可用抽奖次数 %d 次', chance)}"))
                 else:
                     msg_parts.append(Comp.Plain(f"\n{self._get_msg('chanceMsg', '可用抽奖次数 %d 次', chance)}"))
-            
+
             hq_info = "待定"
             if hq_user_id:
                 try:
@@ -231,16 +352,17 @@ class WifeHandler:
                 except Exception:
                     hq_info = str(hq_user_id)
             msg_parts.append(Comp.Plain(f"\n{self._get_msg('senseQueenMsg', '当前情愫王：%s [%d%%]', hq_info, hq)}"))
-            
+
             if wish_msg:
                 msg_parts.append(Comp.Plain(wish_msg))
-            
+
             if birthday:
                 msg_parts.append(Comp.Plain(f"\n{self._get_msg('birthdayMsg', '生日当天抽中成员，coins+20')}"))
-            
+
             yield event.chain_result(msg_parts)
-        
+
         except Exception as e:
+            logger.error(f"【选卡结算出错】{e}", exc_info=True)
             yield event.chain_result([
                 Comp.At(qq=user_id),
                 Comp.Plain(f"\n{self._get_msg('lotteryErrorMsg', '抽奖出错，请稍后再试')}")
