@@ -129,6 +129,8 @@ class WifeHandler:
                 except Exception as img_err:
                     logger.info(f"【图片下载失败】: {img_err}，已自动跳过图片展示")
 
+            msg_parts.append(Comp.Plain(f"\n{self.config.get_career_progress(wife_obj)}"))
+
             post_text = self.config.get_post_text(wife_obj)
             post_link = self.config.get_post_link(wife_obj)
             extra = ""

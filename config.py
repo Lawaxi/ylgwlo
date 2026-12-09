@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -10,6 +11,8 @@ STAR_DATA_FILE = Path(__file__).parent / "weibo_7728357086_reviewed.json"
 # 超话/话题：#xxx#，如 #王依柳[超话]# 、#snh48group年度青春盛典#
 TOPIC_RE = re.compile(r"#[^#\n]+#")
 WEIBO_POST_URL = "https://weibo.com/7728357086/{}"
+DEBUT_DATE = date(2021, 9, 9)     # 出道日期
+RETIRE_DATE = date(2024, 10, 20)  # 退团日期
 
 
 class Config:
@@ -74,20 +77,35 @@ class Config:
     def get_post_link(star: Dict[str, Any]) -> str:
         return star.get("link", "") or ""
 
+    @staticmethod
+    def get_career_progress(star: Dict[str, Any]) -> str:
+        """按这张卡（微博）的日期计算生涯进度：先取整百分比，再四舍五入到十分比画 10 格"""
+        total = (RETIRE_DATE - DEBUT_DATE).days
+        try:
+            card_date = date.fromisoformat(star.get("date", ""))
+        except ValueError:
+            card_date = DEBUT_DATE
+        passed = min(max((card_date - DEBUT_DATE).days, 0), total)
+        percent = passed * 100 // total      # 取整的百分比
+        blocks = (percent + 5) // 10         # 四舍五入到十分比
+        bar = "█" * blocks + "▓" * (10 - blocks)
+        return f"{bar}（{percent}%）\n已出道{passed}天 / 剩余寿元{total - passed}天"
+
     # ---------- 数据加载 ----------
 
     @staticmethod
     def _make_star(post: Dict[str, Any], num: int) -> Dict[str, Any]:
         mblogid = post["mblogid"]
         # created_at 形如 "2024-09-30 19:57:57"，只保留日期
-        date = str(post.get("created_at", "")).split(" ")[0]
+        date_str = str(post.get("created_at", "")).split(" ")[0]
         text = TOPIC_RE.sub("", str(post.get("text_raw", "")))
         # 去掉话题后开头可能残留空格/换行，末尾有微博自带的零宽空格
         text = text.strip(" \n\r\t\u3000\u200b")
         return {
             "id": f"{mblogid}-{num}",
             "gn": "",
-            "sn": date,
+            "sn": date_str,
+            "date": date_str,
             "img": post["images"][num - 1],
             "type": TYPE_SOLO,
             "obj_index": post["obj_index"],
