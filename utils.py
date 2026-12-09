@@ -27,7 +27,7 @@ class WifeUtil:
         now = datetime.now()
         
         if now >= next_time:
-            return "现在可以更换老婆了"
+            return "现在可以更换柳柳了"
         
         delta = next_time - now
         hours = delta.seconds // 3600
@@ -47,7 +47,7 @@ class WifeUtil:
         hours = delta.total_seconds() / 3600
         
         if hours >= 2:
-            return "现在可以更换老婆了"
+            return "现在可以更换柳柳了"
         
         remaining_hours = 2 - hours
         remaining_minutes = remaining_hours * 60

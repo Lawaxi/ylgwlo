@@ -19,15 +19,10 @@
     "description": "排名查询指令",
     "default": "排名"
   },
-  "firstCoinMsg": {
-    "type": "string",
-    "description": "每日第一提示",
-    "default": "本日第一！coins+20"
-  },
   "lotteryOut": {
     "type": "text",
     "description": "抽奖输出格式",
-    "default": " 今日老婆：%s | 情愫：%d%% %s\n%s后可更换"
+    "default": " coins+5 今日柳柳：来自%s | 情愫：%d%% %s\n%s后可更换"
   },
   "useChanceMsg": {
     "type": "string",
@@ -61,28 +56,28 @@
   },
   "dataVoidOut": {
     "type": "text",
-    "description": "无老婆提示",
-    "default": "\n你还没有老婆~ 情愫达到 %d%% 才可以带走捏"
+    "description": "无柳柳提示",
+    "default": "\n你还没有柳柳~ 情愫达到 %d%% 才可以带走捏"
   },
   "senseKingMsg": {
     "type": "text",
     "description": "情愫王信息",
-    "default": "您是 %d 位小偶像的情愫王：\n%s"
+    "default": "您是 %d 位柳柳的情愫王：\n%s"
   },
   "noSenseKingMsg": {
     "type": "string",
     "description": "非情愫王提示",
-    "default": "您不是任何小偶像的情愫王"
+    "default": "您不是任何柳柳的情愫王"
   },
   "rankEmptyMsg": {
     "type": "string",
     "description": "无排名提示",
-    "default": "本群还没有成功带走老婆的用户"
+    "default": "本群还没有成功带走柳柳的用户"
   },
   "rankMsg": {
     "type": "string",
     "description": "排名标题",
-    "default": "本群带走老婆次数排名"
+    "default": "本群带走柳柳次数排名"
   },
   "rankingMsg": {
     "type": "string",
@@ -92,7 +87,7 @@
   "noRankMsg": {
     "type": "string",
     "description": "用户无排名提示",
-    "default": "您还没有带走过老婆"
+    "default": "您还没有带走过柳柳"
   },
   "recallMsg": {
     "type": "string",
@@ -106,7 +101,7 @@
   },
   "bring_threshold": {
     "type": "int",
-    "description": "带走老婆的最低情愫值",
+    "description": "带走柳柳的最低情愫值",
     "default": 80
   },
   "reset_time": {

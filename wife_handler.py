@@ -18,7 +18,6 @@ class WifeHandler:
         self.last_time: Dict[int, int] = {}
         self.burst_used: set = set()
         self.group_update: List[int] = []
-        self.star_in_birthday: List[str] = []
     def _get_msg(self, key: str, default: str = "", *args) -> str:
         if not self.cfg:
             return default
@@ -48,7 +47,6 @@ class WifeHandler:
             candidates = star_data
 
             chance = self.db.get_entries(internal_user_id)
-            first = False
             use_chance = False
             
             current_time = int(time.time())
@@ -72,11 +70,8 @@ class WifeHandler:
             else:
                 self.last_time[internal_user_id] = current_time
             
-            if group_id not in self.group_update:
-                self.group_update.append(group_id)
-                self.db.add_coins(internal_user_id, 20, 1, "每日第一！")
-                first = True
             
+            self.db.add_coins(internal_user_id, 5, 1, "参与来个柳柳") #来个柳柳每次固定获得5金币
             wife_obj = random.choice(candidates)
             wife_id = str(wife_obj.get("id", ""))
             wife_name = self.config.get_display_name(wife_obj) or "未知"
@@ -89,7 +84,7 @@ class WifeHandler:
             
             bring_threshold = self.cfg.get("bring_threshold", 80) if self.cfg else 80
             if sense > bring_threshold:
-                self.db.add_coins(internal_user_id, 1, 4, "带走老婆")
+                self.db.add_coins(internal_user_id, 1, 4, "带走柳柳")
             
             self.db.append_lottery_record(
                 group_id, 
@@ -108,15 +103,10 @@ class WifeHandler:
                 if max_sense_record:
                     hq_user_id = max_sense_record.get("qq")
             
-            birthday = wife_id in self.star_in_birthday
-            if birthday:
-                self.db.add_coins(internal_user_id, 20, 3, "在成员生日时抽中")
-            
             msg_parts = [
                 Comp.At(qq=user_id),
                 Comp.Plain(
-                    (f"{self._get_msg('firstCoinMsg', '本日第一！coins+20')}\n" if first else "") +
-                    f" 今日老婆：{wife_name}" +
+                    f" coins+5 今日柳柳：来自{wife_name}" +
                     f" | 情愫：{sense}% {WifeUtil.recommend(sense)}"
                 )
             ]
@@ -169,9 +159,6 @@ class WifeHandler:
                     hq_info = str(hq_user_id)
             msg_parts.append(Comp.Plain(f"\n{self._get_msg('senseQueenMsg', '当前情愫王：%s [%d%%]', hq_info, hq)}"))
             
-            if birthday:
-                msg_parts.append(Comp.Plain(f"\n{self._get_msg('birthdayMsg', '生日当天抽中成员，coins+20')}"))
-            
             yield event.chain_result(msg_parts)
         
         except Exception as e:
@@ -207,7 +194,7 @@ class WifeHandler:
     
             if report.get_total_bring() == 0:
                 output += f"\n共抽 {report.get_total()} 次"
-                output += f"\n{self._get_msg('dataVoidOut', '你还没有老婆~ 情愫达到 %d%% 才可以带走捏', bring_threshold)}"
+                output += f"\n{self._get_msg('dataVoidOut', '你还没有柳柳~ 情愫达到 %d%% 才可以带走捏', bring_threshold)}"
             else:
                 wives_by_count = report.get_wives()
                 wives_by_sense = report.get_wives_sort_by_sense()
@@ -252,7 +239,7 @@ class WifeHandler:
     
             if max_sense_report.get_total() == 0:
                 output += self._get_msg(
-                    'noSenseKingMsg', '您不是任何小偶像的情愫王'
+                    'noSenseKingMsg', '您不是任何柳柳的情愫王'
                 )
             else:
                 wives_list = max_sense_report.get_wives()[:3]
@@ -261,7 +248,7 @@ class WifeHandler:
                 )
                 output += self._get_msg(
                     'senseKingMsg',
-                    '您是 %d 位小偶像的情愫王：\n%s',
+                    '您是 %d 位柳柳的情愫王：\n%s',
                     max_sense_report.get_total(),
                     wives_display
                 )
@@ -277,7 +264,7 @@ class WifeHandler:
             records = self.db.analyse_group_records(group_id)
             
             if not records:
-                return f"\n{self._get_msg('rankEmptyMsg', '本群还没有成功带走老婆的用户')}"
+                return f"\n{self._get_msg('rankEmptyMsg', '本群还没有成功带走柳柳的用户')}"
             
             max_count = records[0].get("count", 0) if records else 0
             
@@ -288,7 +275,7 @@ class WifeHandler:
                 rank_line = RankUtil.get_rank_line(uid, count, max_count)
                 result_list.append(rank_line)
             
-            output = f"\n{self._get_msg('rankMsg', '本群带走老婆次数排名')}\n" + "\n".join(result_list)
+            output = f"\n{self._get_msg('rankMsg', '本群带走柳柳次数排名')}\n" + "\n".join(result_list)
             
             for i, record in enumerate(records):
                 if record.get("user_id") == internal_user_id:
@@ -311,7 +298,7 @@ class WifeHandler:
                     break
             else:
                 output += "\n---------------------------\n"
-                output += f"{self._get_msg('noRankMsg', '您还没有带走过老婆')}"
+                output += f"{self._get_msg('noRankMsg', '您还没有带走过柳柳')}"
             
             return output
         
@@ -327,9 +314,6 @@ class WifeHandler:
     def reset_user(self, user_id: int):
         self.last_time.pop(user_id, None)
         self.burst_used.discard(user_id)
-    
-    def reset_birthday_list(self):
-        self.star_in_birthday.clear()
     
     def is_in_birthday(self, star: Dict, today: str) -> bool:
         if star.get("birthday") == today:

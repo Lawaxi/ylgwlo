@@ -1,13 +1,14 @@
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 TYPE_GROUP = 0
 TYPE_SOLO = 1
 
-STAR_NAME = "柳柳"
 STAR_DATA_FILE = Path(__file__).parent / "weibo_7728357086_reviewed.json"
-TOPIC_PREFIX = "#王依柳[超话]# "
+# 超话/话题：#xxx#，如 #王依柳[超话]# 、#snh48group年度青春盛典#
+TOPIC_RE = re.compile(r"#[^#\n]+#")
 WEIBO_POST_URL = "https://weibo.com/7728357086/{}"
 
 
@@ -80,11 +81,13 @@ class Config:
         mblogid = post["mblogid"]
         # created_at 形如 "2024-09-30 19:57:57"，只保留日期
         date = str(post.get("created_at", "")).split(" ")[0]
-        text = str(post.get("text_raw", "")).replace(TOPIC_PREFIX, "").strip(" \n\r\t\u200b")
+        text = TOPIC_RE.sub("", str(post.get("text_raw", "")))
+        # 去掉话题后开头可能残留空格/换行，末尾有微博自带的零宽空格
+        text = text.strip(" \n\r\t\u3000\u200b")
         return {
             "id": f"{mblogid}-{num}",
             "gn": "",
-            "sn": f"{STAR_NAME}（{date}）" if date else STAR_NAME,
+            "sn": date,
             "img": post["images"][num - 1],
             "type": TYPE_SOLO,
             "obj_index": post["obj_index"],
