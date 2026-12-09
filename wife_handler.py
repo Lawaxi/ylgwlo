@@ -16,7 +16,6 @@ class WifeHandler:
         self.cfg = cfg
         
         self.last_time: Dict[int, int] = {}
-        self.burst_used: set = set()
         self.group_update: List[int] = []
     def _get_msg(self, key: str, default: str = "", *args) -> str:
         if not self.cfg:
@@ -65,8 +64,6 @@ class WifeHandler:
                         Comp.Plain(f"\n{wait_msg}")
                     ])
                     return
-            elif last is None and internal_user_id not in self.burst_used:
-                self.burst_used.add(internal_user_id)
             else:
                 self.last_time[internal_user_id] = current_time
             
@@ -311,11 +308,9 @@ class WifeHandler:
     def reset_daily(self):
         self.group_update.clear()
         self.last_time.clear()
-        self.burst_used.clear()
     
     def reset_user(self, user_id: int):
         self.last_time.pop(user_id, None)
-        self.burst_used.discard(user_id)
     
     def is_in_birthday(self, star: Dict, today: str) -> bool:
         if star.get("birthday") == today:
