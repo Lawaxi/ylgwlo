@@ -1,6 +1,5 @@
 import json
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -136,61 +135,105 @@ class Config:
         except Exception as e:
             return None, str(e)
 
+    def _fetch_groups(self, groups: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """按顺序获取每个团体的详情，返回 {团体id: (详情, 错误信息)}。
+        没拿到 json 的（网络错误，不含成员列表为空）先记入 pending，
+        全部获取完后再逐个补抓：每轮前等 5 秒，最多重试 5 轮。"""
+        results = {}
+        pending = []
+        for g in groups:
+            gid = str(g["id"])
+            detail, err = self._fetch_group(gid)
+            results[gid] = (detail, err)
+            if not isinstance(detail, dict):
+                pending.append(gid)
+
+        retry = 0
+        while pending and retry < 5:
+            retry += 1
+            time.sleep(5)
+            still_pending = []
+            for gid in pending:
+                detail, err = self._fetch_group(gid)
+                results[gid] = (detail, err)
+                if not isinstance(detail, dict):
+                    still_pending.append(gid)
+            pending = still_pending
+        return results
+
+    @staticmethod
+    def _catalog_idols(catalog) -> List[Dict[str, Any]]:
+        idols = catalog.get("idols") if isinstance(catalog, dict) else catalog
+        if not isinstance(idols, list):
+            raise ValueError(f"接口返回格式异常: {str(catalog)[:200]}")
+        return idols
+
+    @staticmethod
+    def _build_group_stars(idol: Dict[str, Any], detail: Dict[str, Any]) -> List[Dict[str, Any]]:
+        idol_id = str(idol["id"])
+        avatar_members = (detail.get("avatar") or {}).get("members") or {}
+        stars = []
+        for m in detail.get("members") or []:
+            if m.get("id") is None:
+                continue
+            member_id = str(m["id"])
+            # 头像在 avatar.members[成员id].avatar 中，取不到再退回 profileImage
+            avatar = (avatar_members.get(member_id) or {}).get("avatar") or ""
+            img = avatar or m.get("profileImage", "") or ""
+            stars.append({
+                "id": idol_id + member_id,
+                "gn": idol.get("name", ""),
+                "sn": m.get("name", ""),
+                "img": img,
+                "city": (idol.get("city") or "").replace("市", ""),
+                "type": TYPE_GROUP,
+            })
+        return stars
+
+    @staticmethod
+    def _build_solo_star(idol: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "id": str(idol["id"]),
+            "gn": "",
+            "sn": idol.get("name", ""),
+            "img": idol.get("coverImage", "") or "",
+            "city": (idol.get("city") or "").replace("市", ""),
+            "type": TYPE_SOLO,
+        }
+
+    def _collect_stars(self, idols: List[Dict[str, Any]], results: Dict[str, Any]):
+        """按 catalog 顺序组装成员，返回 (成员列表, 获取失败的团体, 无成员的团体id)"""
+        star_data = []
+        failed = []   # (团体id, 原因)
+        empty = []    # 请求成功但没有成员的团体id
+        for idol in idols:
+            if idol.get("id") is None:
+                continue
+            idol_id = str(idol["id"])
+            idol_type = idol.get("type")
+
+            if idol_type == "group":
+                detail, err = results.get(idol_id, (None, "未请求"))
+                if not isinstance(detail, dict):
+                    failed.append((idol_id, err or "返回格式异常"))
+                    continue
+                stars = self._build_group_stars(idol, detail)
+                if not stars:
+                    empty.append(idol_id)
+                    continue
+                star_data.extend(stars)
+            elif idol_type == "solo":
+                star_data.append(self._build_solo_star(idol))
+        return star_data, failed, empty
+
     def download_star_data(self) -> str:
         try:
             catalog = self._fetch_json(CATALOG_URL)
-            idols = catalog.get("idols") if isinstance(catalog, dict) else catalog
-            if not isinstance(idols, list):
-                raise ValueError(f"接口返回格式异常: {str(catalog)[:200]}")
+            idols = self._catalog_idols(catalog)
 
             groups = [i for i in idols if i.get("type") == "group" and i.get("id") is not None]
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                group_results = list(pool.map(lambda i: self._fetch_group(i["id"]), groups))
-            result_by_id = {str(g["id"]): r for g, r in zip(groups, group_results)}
-
-            star_data = []
-            failed = []   # (团体id, 原因)
-            empty = []    # 请求成功但没有成员的团体id
-            for idol in idols:
-                if idol.get("id") is None:
-                    continue
-                idol_id = str(idol["id"])
-                idol_type = idol.get("type")
-
-                if idol_type == "group":
-                    detail, err = result_by_id.get(idol_id, (None, "未请求"))
-                    if not isinstance(detail, dict):
-                        failed.append((idol_id, err or "返回格式异常"))
-                        continue
-                    members = detail.get("members") or []
-                    if not members:
-                        empty.append(idol_id)
-                        continue
-                    avatar_members = (detail.get("avatar") or {}).get("members") or {}
-                    for m in members:
-                        if m.get("id") is None:
-                            continue
-                        member_id = str(m["id"])
-                        # 头像在 avatar.members[成员id].avatar 中，取不到再退回 profileImage
-                        avatar = (avatar_members.get(member_id) or {}).get("avatar") or ""
-                        img = avatar or m.get("profileImage", "") or ""
-                        star_data.append({
-                            "id": idol_id + member_id,
-                            "gn": idol.get("name", ""),
-                            "sn": m.get("name", ""),
-                            "img": img,
-                            "city": idol.get("city", "").replace("市","") or "",
-                            "type": TYPE_GROUP,
-                        })
-                elif idol_type == "solo":
-                    star_data.append({
-                        "id": idol_id,
-                        "gn": "",
-                        "sn": idol.get("name", ""),
-                        "img": idol.get("coverImage", "") or "",
-                        "city": idol.get("city", "").replace("市","") or "",
-                        "type": TYPE_SOLO,
-                    })
+            results = self._fetch_groups(groups)
+            star_data, failed, empty = self._collect_stars(idols, results)
 
             if not star_data:
                 raise ValueError("未获取到任何数据")
@@ -211,3 +254,43 @@ class Config:
 
         except Exception as e:
             return f"获取失败: {e}"
+
+    def update_new_idols(self) -> List[str]:
+        """再获取一次 catalog，把 json 里还没有的团体/solo 追加到底部，返回实际新增的名字列表。
+        核对方式：type=0 的成员看 gn，type=1 的成员看 sn。"""
+        if not self.star_data:
+            self.download_star_data()
+            return []
+
+        catalog = self._fetch_json(CATALOG_URL)
+        idols = self._catalog_idols(catalog)
+
+        known = set()
+        for s in self.star_data:
+            if s.get("type") == TYPE_GROUP:
+                known.add(s.get("gn", ""))
+            else:
+                known.add(s.get("sn", ""))
+
+        new_idols = [i for i in idols if (i.get("name") or "") not in known]
+        groups = [i for i in new_idols if i.get("type") == "group" and i.get("id") is not None]
+        results = self._fetch_groups(groups)
+        stars, failed, empty = self._collect_stars(new_idols, results)
+
+        stars = [s for s in stars if str(s["id"]) not in self._star_index]
+        if not stars:
+            return []
+
+        added = []
+        for s in stars:
+            name = s["gn"] if s.get("type") == TYPE_GROUP else s["sn"]
+            if name not in added:
+                added.append(name)
+
+        self.star_data.extend(stars)
+        for s in stars:
+            self._star_index[str(s["id"])] = s
+
+        with open(self.star_data_file, "w", encoding="utf-8") as f:
+            json.dump(self.star_data, f, ensure_ascii=False, indent=2)
+        return added

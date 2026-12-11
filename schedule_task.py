@@ -140,8 +140,10 @@ class ScheduleTask:
 class WifeLotterySchedule:
     """老婆抽奖的定时任务管理"""
     
-    def __init__(self, handler, reset_time: time = time(8, 0), tz: Optional[tzinfo] = None):
+    def __init__(self, handler, reset_time: time = time(8, 0), tz: Optional[tzinfo] = None,
+                 on_new_idols: Optional[Callable] = None):
         self.handler = handler
+        self.on_new_idols = on_new_idols
         self.reset_time = reset_time
         self.scheduler = ScheduleTask(tz)
         self._setup_tasks()
@@ -152,6 +154,12 @@ class WifeLotterySchedule:
         self.scheduler.add_daily_task(
             'reset_daily',
             self._reset_daily,
+            self.reset_time
+        )
+        
+        self.scheduler.add_daily_task(
+            'check_new_idols',
+            self._check_new_idols,
             self.reset_time
         )
         
@@ -168,6 +176,21 @@ class WifeLotterySchedule:
             logger.info(f"每日重置完成（重置时间 {self.reset_time.strftime('%H:%M')}）")
         except Exception as e:
             logger.error(f"Error in daily reset: {e}", exc_info=True)
+    
+    async def _check_new_idols(self):
+        """每日再获取一次 catalog，把新增的团体/solo 追加到 json，并播报"""
+        try:
+            names = await asyncio.to_thread(self.handler.config.update_new_idols)
+        except Exception as e:
+            logger.error(f"Error in checking new idols: {e}", exc_info=True)
+            return
+        if names:
+            logger.info(f"新增团体：{','.join(names)}")
+            if self.on_new_idols:
+                try:
+                    await self.on_new_idols(names)
+                except Exception as e:
+                    logger.error(f"Error in new idols callback: {e}", exc_info=True)
     
     async def _check_lottery(self):
         """定期检查抽奖状态"""

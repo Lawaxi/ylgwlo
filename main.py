@@ -45,10 +45,31 @@ class WifeLotteryPlugin(Star):
 
         reset_time = parse_hhmm(self.cfg.get("reset_time", "08:00"))
         tz = get_tz(str(self.cfg.get("reset_timezone", "Asia/Shanghai")).strip())
-        self.schedule = WifeLotterySchedule(self.handler, reset_time, tz)
+        self.schedule = WifeLotterySchedule(self.handler, reset_time, tz, on_new_idols=self._announce_new_idols)
         self._schedule_task = asyncio.create_task(self.schedule.start())
 
         logger.info("YLG48 Wife Lottery 插件已加载")
+
+    async def _announce_new_idols(self, names):
+        text = "新增团体：" + ",".join(names)
+        bot = self.web.members.bot
+        if bot is None:
+            try:
+                bot = self._get_platform_bot()
+            except Exception:
+                bot = None
+        if bot is None:
+            logger.error("新增团体播报失败：还没有拿到 bot")
+            return
+        group_ids = self.target_groups
+        if not group_ids:
+            groups = await bot.get_group_list()
+            group_ids = [str(g["group_id"]) for g in groups]
+        for gid in group_ids:
+            try:
+                await bot.send_group_msg(group_id=int(gid), message=text)
+            except Exception as e:
+                logger.error(f"向群 {gid} 播报新增团体失败: {e}")
 
     def _get_platform_bot(self):
         """没有收到过群消息时，尝试直接从 aiocqhttp 平台适配器取 bot 客户端"""
