@@ -283,6 +283,14 @@ class Database:
             f"ORDER BY r.sense DESC, r.timestamp ASC, r.id ASC",
             (str(group_id), str(wife_id)))
 
+    def get_pending_for_requester(self, user_id: int) -> List[Dict[str, Any]]:
+        """某用户自己的求购中，有「还没同意 / 拒绝」的回应的求购及回应条数（主页横幅用）"""
+        return self._execute_query(
+            "SELECT r.id, r.card_type, r.wife_id, COUNT(p.id) AS cnt FROM market_orders r "
+            "JOIN market_orders p ON p.request_id = r.id AND p.status = %s "
+            "WHERE r.user_id = %s AND r.status = %s GROUP BY r.id, r.card_type, r.wife_id ORDER BY r.id",
+            (ST_RESP_OPEN, user_id, ST_REQ_OPEN))
+
     def get_user(self, internal_user_id: int) -> Optional[Dict[str, Any]]:
         res = self._execute_query(
             "SELECT id, group_id, qq, coins, entries FROM users WHERE id = %s", (internal_user_id,)
@@ -472,15 +480,18 @@ class Database:
     def _credit(cur, user_id: int, amount):
         cur.execute("UPDATE users SET coins = coins + %s WHERE id = %s", (str(amount), user_id))
 
-    def _close_responses(self, cur, request_id: int, requester_id: int, skip_id: Optional[int] = None):
-        """求购结束（完成 / 取消）时，其余仍在等待的回应一律视为被拒绝，并把回应者的卡放回背包"""
+    def _close_responses(self, cur, request_id: int, requester_id: int, skip_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        """求购结束（完成 / 取消）时，其余仍在等待的回应一律视为被拒绝，并把回应者的卡放回背包。返回被拒绝的回应者（用于通知）"""
         cur.execute("SELECT * FROM market_orders WHERE request_id = %s AND status = %s FOR UPDATE", (request_id, ST_RESP_OPEN))
+        closed = []
         for r in cur.fetchall():
             if skip_id is not None and int(r["id"]) == int(skip_id):
                 continue
             self._restore_card(cur, r)
             cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
                         (ST_RESP_REJECTED, requester_id, r["id"]))
+            closed.append({"user_id": int(r["user_id"]), "sense": int(r["sense"])})
+        return closed
 
     # ---------- 出售 ----------
 
@@ -509,7 +520,7 @@ class Database:
             self._restore_card(cur, order)
             cur.execute("UPDATE market_orders SET status = %s WHERE id = %s", (ST_SELL_CANCEL, order["id"]))
 
-    def buy_sale(self, buyer_id: int, order_id: int):
+    def buy_sale(self, buyer_id: int, order_id: int, expected_price=None) -> Dict[str, Any]:
         """购买：扣买家全价、加给出售者税后价，买家得到一条 from_market = 1 的新记录，出售记录标记完成"""
         with self._transaction() as cur:
             order = self._lock_order(cur, order_id)
@@ -517,6 +528,8 @@ class Database:
                 raise MarketError("该出售不存在或已结束")
             if int(order["user_id"]) == buyer_id:
                 raise MarketError("不能购买自己出售的卡牌")
+            if expected_price is not None and Decimal(str(order["price"])) != Decimal(str(expected_price)):
+                raise MarketError("卖家刚刚修改了价格，请刷新后重新确认")
             buyer = self._user_row(cur, buyer_id)
             if str(buyer["group_id"]) != str(order["group_id"]):
                 raise MarketError("不在同一个群，无法购买")
@@ -525,6 +538,9 @@ class Database:
                              order["card_record_id"], order["sense"], order["wife_id"])
             cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
                         (ST_SELL_DONE, buyer_id, order["id"]))
+            return {"seller_id": int(order["user_id"]), "price": Decimal(str(order["price"])),
+                    "net": self.net_price(order["price"]), "wife_id": str(order["wife_id"]),
+                    "card_type": int(order["card_type"]), "sense": int(order["sense"])}
 
     # ---------- 求购 ----------
 
@@ -542,18 +558,55 @@ class Database:
             return self._insert_order(cur, ST_REQ_OPEN, user_id, user["group_id"], CARD_TYPES[kind],
                                       wife_id, None, None, None, price)
 
-    def cancel_request(self, user_id: int, order_id: int):
+    def cancel_request(self, user_id: int, order_id: int) -> Dict[str, Any]:
         with self._transaction() as cur:
             req = self._lock_order(cur, order_id)
             if not req or int(req["status"]) != ST_REQ_OPEN or int(req["user_id"]) != user_id:
                 raise MarketError("该求购不存在或已结束")
-            self._close_responses(cur, req["id"], user_id)
+            closed = self._close_responses(cur, req["id"], user_id)
             self._credit(cur, user_id, req["price"])          # 退还发布求购时预付的金币
             cur.execute("UPDATE market_orders SET status = %s WHERE id = %s", (ST_REQ_CANCEL, req["id"]))
+            return {"auto_rejected": closed, "wife_id": str(req["wife_id"]), "card_type": int(req["card_type"])}
+
+    def reprice_sale(self, user_id: int, order_id: int, price):
+        """出售者修改自己出售中的价格（卡牌仍在上架中）"""
+        with self._transaction() as cur:
+            order = self._lock_order(cur, order_id)
+            if not order or int(order["status"]) != ST_SELL_OPEN or int(order["user_id"]) != user_id:
+                raise MarketError("该出售不存在或已结束")
+            cur.execute("UPDATE market_orders SET price = %s WHERE id = %s", (str(price), order["id"]))
+
+    def reprice_request(self, user_id: int, order_id: int, price):
+        """
+        求购者修改自己求购中的价格：发布时已预付全价，所以按差额补扣 / 退还。
+        有待处理的回应时只能提高价格（降价会让已回应的人少拿钱，需要先同意或拒绝回应）。
+        """
+        new = Decimal(str(price))
+        with self._transaction() as cur:
+            req = self._lock_order(cur, order_id)
+            if not req or int(req["status"]) != ST_REQ_OPEN or int(req["user_id"]) != user_id:
+                raise MarketError("该求购不存在或已结束")
+            old = Decimal(str(req["price"]))
+            if new == old:
+                return
+            if new < old:
+                cur.execute("SELECT COUNT(*) AS n FROM market_orders WHERE request_id = %s AND status = %s",
+                            (req["id"], ST_RESP_OPEN))
+                if int((self._one(cur) or {}).get("n") or 0) > 0:
+                    raise MarketError("有待处理的回应时只能提高价格，请先同意或拒绝回应")
+                self._credit(cur, user_id, old - new)                  # 降价：退还差额
+            else:
+                diff = new - old                                       # 涨价：补扣差额
+                cur.execute("UPDATE users SET coins = coins - %s WHERE id = %s AND coins >= %s", (str(diff), user_id, str(diff)))
+                if cur.rowcount == 0:
+                    raise MarketError(f"金币不足，修改价格需要补扣 {diff} 金币")
+            cur.execute("UPDATE market_orders SET price = %s WHERE id = %s", (str(new), req["id"]))
+            cur.execute("UPDATE market_orders SET price = %s WHERE request_id = %s AND status = %s",
+                        (str(new), req["id"], ST_RESP_OPEN))          # 等待中的回应记录同步成新价格
 
     # ---------- 回应求购 ----------
 
-    def respond_request(self, user_id: int, request_id: int, record_id: int) -> int:
+    def respond_request(self, user_id: int, request_id: int, record_id: int) -> Dict[str, Any]:
         """用自己的一张同 id 卡回应求购：该卡记为 redeemed = 1（占用），新增一条「响应求购中」记录"""
         with self._transaction() as cur:
             req = self._lock_order(cur, request_id)
@@ -575,8 +628,10 @@ class Database:
             if int(card["locked"]) == LOCK_SYSTEM:
                 raise MarketError("系统锁定的卡牌不能用于回应")
             cur.execute(f"UPDATE {table} SET redeemed = 1 WHERE id = %s", (card["id"],))
-            return self._insert_order(cur, ST_RESP_OPEN, user_id, user["group_id"], req["card_type"], req["wife_id"],
-                                      int(card["sense"]), int(card["id"]), int(req["id"]), req["price"])
+            rid = self._insert_order(cur, ST_RESP_OPEN, user_id, user["group_id"], req["card_type"], req["wife_id"],
+                                     int(card["sense"]), int(card["id"]), int(req["id"]), req["price"])
+            return {"id": rid, "requester_id": int(req["user_id"]), "request_id": int(req["id"]),
+                    "wife_id": str(req["wife_id"]), "card_type": int(req["card_type"]), "sense": int(card["sense"])}
 
     def cancel_response(self, user_id: int, response_id: int):
         """回应者取消自己的回应：卡牌放回背包"""
@@ -602,14 +657,16 @@ class Database:
             raise MarketError("只有求购者可以处理回应")
         return req, resp
 
-    def reject_response(self, requester_id: int, response_id: int):
+    def reject_response(self, requester_id: int, response_id: int) -> Dict[str, Any]:
         with self._transaction() as cur:
             req, resp = self._lock_pair(cur, requester_id, response_id)
             self._restore_card(cur, resp)
             cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
                         (ST_RESP_REJECTED, requester_id, resp["id"]))
+            return {"responder_id": int(resp["user_id"]), "wife_id": str(resp["wife_id"]),
+                    "card_type": int(resp["card_type"]), "sense": int(resp["sense"])}
 
-    def accept_response(self, requester_id: int, response_id: int):
+    def accept_response(self, requester_id: int, response_id: int) -> Dict[str, Any]:
         """同意：把求购时预付的金币付给回应者，求购者得到一条 from_market = 1 的新记录；求购、该回应标记完成，其余回应视为被拒绝"""
         with self._transaction() as cur:
             req, resp = self._lock_pair(cur, requester_id, response_id)
@@ -621,7 +678,9 @@ class Database:
                         (ST_REQ_DONE, new_id, resp["user_id"], req["id"]))
             cur.execute("UPDATE market_orders SET status = %s, responder_id = %s WHERE id = %s",
                         (ST_RESP_DONE, requester_id, resp["id"]))
-            self._close_responses(cur, req["id"], requester_id, skip_id=resp["id"])
+            closed = self._close_responses(cur, req["id"], requester_id, skip_id=resp["id"])
+            return {"responder_id": int(resp["user_id"]), "net": self.net_price(req["price"]), "wife_id": str(req["wife_id"]),
+                    "card_type": int(req["card_type"]), "sense": int(resp["sense"]), "auto_rejected": closed}
 
     # ---------- 查询 ----------
 

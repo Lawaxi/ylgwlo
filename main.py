@@ -8,6 +8,7 @@ from astrbot.api.star import Context, Star
 from .database import Database
 from .idol_data import IdolCatalog
 from .names import MemberNames
+from .notify import Notifier
 from .up_recorder import UpRecorder, get_tz, parse_hhmm
 from .star48_data import StarCatalog
 from .webui import LoginFlow, WebUI
@@ -66,6 +67,7 @@ class YlgwloRedeemPlugin(Star):
                 star_catalog=StarCatalog(str(config.get("star_data_file", "star_data.json") or "star_data.json")),
                 names=self.names,
                 up_recorder=self.up_recorder,
+                notifier=Notifier(self.names, bool(config.get("notify_enable", True))),
             )
             if self.webui.start():
                 self.login = LoginFlow(self.db, self.webui)

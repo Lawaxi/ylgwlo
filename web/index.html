@@ -10,7 +10,8 @@
   :root {
     --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
     --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
-    --bar: #3b82f6;            /* 群排名的柱状条 */
+    --bar: #3b82f6;
+    --red: #e5484d;            /* 危险操作（下架等） */            /* 群排名的柱状条 */
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
@@ -73,11 +74,7 @@
   .c.hi { border-color: var(--orange); }
   .c .ph { aspect-ratio: 3 / 4; background: var(--line); }
   .c.sq .ph { aspect-ratio: 1 / 1; }
-  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover;
-    -webkit-touch-callout: none; 
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-user-drag: none; }
+  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .c .meta { padding: 5px 6px 6px; text-align: center; }
   .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c .s { font-size: 12px; color: var(--muted); }
@@ -198,6 +195,9 @@
     background: var(--bg); color: var(--text); border: 1px solid var(--line);
   }
   .modal .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+  button.red { background: var(--red); }
+  /* 求购收到回应的横幅提醒 */
+  .banner { margin-bottom: 10px; padding: 10px 14px; border-radius: 10px; background: var(--card); border-left: 4px solid var(--orange); font-size: 14px; cursor: pointer; }
   .modal .dual { display: flex; gap: 12px; }
   .modal .dual .col { flex: 1; min-width: 0; }
   .modal .dual .lab { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
@@ -206,6 +206,7 @@
 </head>
 <body>
 <div class="wrap" id="app">
+  <div id="banners"></div>
   <div class="top">
     <div class="uid"><small>账号</small><span id="uid">-</span></div>
     <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
@@ -306,7 +307,8 @@
       <div class="col"><div class="lab">您将会获得</div><input id="mRight" type="text" inputmode="decimal" autocomplete="off"></div>
     </div>
     <div class="note" id="mNote" hidden></div>
-    <div class="row"><button class="ghost" id="mCancel">取消</button><button id="mOk">确定</button></div>
+    <div class="row" id="mRowStd"><button class="ghost" id="mCancel">取消</button><button id="mOk">确定</button></div>
+    <div class="row" id="mRowEdit" hidden><button class="red" id="mTakedown">下架</button><button id="mReprice">修改价格</button></div>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -730,10 +732,19 @@
   }
 
   /* ---------- 数据加载 ---------- */
+  // 自己的求购收到了还没同意 / 拒绝的回应：页面最上方横幅提醒，点击跳转到该求购
+  function renderBanners() {
+    var box = $('banners'); box.textContent = '';
+    (state.pending || []).forEach(function (p) {
+      var b = el('div', 'banner', '您对「' + p.name + '」的求购有 ' + p.count + ' 条回应待处理，点击查看 ›');
+      b.onclick = function () { location.href = '../r/' + token + '/' + p.request_id; };
+      box.appendChild(b);
+    });
+  }
   function applyState(d) {
     state = d;
     reindex('48');
-    renderTop();
+    renderTop(); renderBanners();
     if (page === '48') renderMain();
   }
   function loadBook(kind) {
@@ -778,7 +789,7 @@
 
 
   /* ---------- 价格输入框 ---------- */
-  var priceCb = null, priceMode = 'single';
+  var priceCb = null, priceMode = 'single', editCb = null, editOrig = '';
   // 税：税后 = 税前 × (1 - 税率)，向下取整到一位小数；后端给钱时按同样的规则计算；一律向下取整到一位小数
   function taxRate() { return state && state.tax_rate !== undefined ? Number(state.tax_rate) : 4; }
   function tenths(v) { return Math.round(parseFloat(v) * 10); }                                   // "12.5" -> 125
@@ -793,6 +804,7 @@
     priceMode = 'single';
     $('mTitle').hidden = false; $('mHint').hidden = false; $('mInput').hidden = false;
     $('mDual').hidden = true; $('mNote').hidden = true;
+    $('mRowStd').hidden = false; $('mRowEdit').hidden = true;
     $('mTitle').textContent = title; $('mHint').textContent = hint;
     $('mInput').value = ''; priceCb = cb; $('modal').hidden = false;
     if ($('mInput').focus) $('mInput').focus();
@@ -802,12 +814,27 @@
     priceMode = 'dual';
     $('mTitle').hidden = true; $('mHint').hidden = true; $('mInput').hidden = true;
     $('mDual').hidden = false; $('mNote').hidden = false;
+    $('mRowStd').hidden = false; $('mRowEdit').hidden = true;
     $('mNote').textContent = '出售成交时将收取 ' + taxRate() + '% 的手续费';
     $('mLeft').value = ''; $('mRight').value = ''; priceCb = cb; $('modal').hidden = false;
     if ($('mLeft').focus) $('mLeft').focus();
   }
-  function closePrice() { $('modal').hidden = true; priceCb = null; }
+  // 自己出售中的商品：与出售时相同的两个输入框（自动填入原价），两个按钮：修改价格 / 下架
+  function askEditSale(o, onModify, onTakedown) {
+    priceMode = 'dual';
+    $('mTitle').hidden = false; $('mTitle').textContent = '出售「' + o.name + '」';
+    $('mHint').hidden = true; $('mInput').hidden = true;
+    $('mDual').hidden = false; $('mNote').hidden = false;
+    $('mNote').textContent = '出售成交时将收取 ' + taxRate() + '% 的手续费';
+    $('mLeft').value = o.price; $('mRight').value = fmt10(netOf(tenths(o.price)));
+    $('mRowStd').hidden = true; $('mRowEdit').hidden = false;
+    editOrig = o.price; editCb = { modify: onModify, takedown: onTakedown };
+    priceCb = null; $('modal').hidden = false;
+    if ($('mLeft').focus) $('mLeft').focus();
+  }
+  function closePrice() { $('modal').hidden = true; priceCb = null; editCb = null; }
   function submitPrice() {
+    if (editCb) { $('mReprice').onclick(); return; }        // 编辑出售时，回车 = 修改价格
     var v = (priceMode === 'dual' ? $('mLeft') : $('mInput')).value.trim();
     if (!validPrice(v)) { toast('请输入大于 0 的价格，最多一位小数'); return; }
     var cb = priceCb; closePrice();
@@ -855,6 +882,15 @@
   };
   $('detailBtn').onclick = function () { if (ghostSel) openDetail(ghostSel.kind, ghostSel.wid); };
   $('mCancel').onclick = closePrice;
+  $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closePrice(); });   // 点空白处关闭
+  $('mReprice').onclick = function () {
+    var v = $('mLeft').value.trim();
+    if (!validPrice(v)) { toast('请输入大于 0 的价格，最多一位小数'); return; }
+    if (tenths(v) === tenths(editOrig)) { toast('价格没有变化'); return; }
+    var cb = editCb; closePrice();
+    if (cb) cb.modify(v);
+  };
+  $('mTakedown').onclick = function () { var cb = editCb; closePrice(); if (cb) cb.takedown(); };
   $('mOk').onclick = submitPrice;
   $('mInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
   $('mLeft').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
@@ -906,12 +942,14 @@
   }
   function onSale(o) {
     if (busy) return;
-    if (o.mine) {                                      // 自己的出售：询问是否取消
-      if (confirm('是否取消出售「' + o.name + '」？')) doAction('cancel_sell', { id: o.id }, '已取消出售');
+    if (o.mine) {                                      // 自己的出售：弹窗里可以修改价格或下架
+      askEditSale(o,
+        function (price) { doAction('reprice', { id: o.id, price: price }, '价格已修改'); },
+        function () { doAction('cancel_sell', { id: o.id }, '已下架'); });
       return;
     }
     if (state && parseFloat(state.coins) < parseFloat(o.price)) { toast('金币不足'); return; }
-    if (confirm('是否以 ' + o.price + ' 金币购买「' + o.name + '」（情愫 ' + o.sense + '%）？')) doAction('buy', { id: o.id }, '购买成功');
+    if (confirm('是否以 ' + o.price + ' 金币购买「' + o.name + '」（情愫 ' + o.sense + '%）？')) doAction('buy', { id: o.id, price: o.price }, '购买成功');   // 带上看到的价格，卖家刚改价时后端会拒绝
   }
   function renderMarket() {
     var sells = $('sells'), reqs = $('reqs');

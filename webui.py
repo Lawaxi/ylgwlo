@@ -38,7 +38,7 @@ MAX_REDEEM_PER_REQUEST = 500
 AVATAR_URL = "https://q1.qlogo.cn/g?b=qq&nk={}&s=100"   # QQ 头像
 MAX_PRICE = Decimal("99999999.9")
 MARKET_ACTIONS = ("sell", "cancel_sell", "buy", "request", "cancel_request",
-                  "respond", "cancel_response", "accept", "reject")
+                  "respond", "cancel_response", "accept", "reject", "reprice", "reprice_request")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{16,128}$")
 
 
@@ -71,7 +71,7 @@ class TokenStore:
 
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
-                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None, up_recorder=None):
+                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None, up_recorder=None, notifier=None):
         self.db = db
         self.host = host
         self.port = int(port)
@@ -82,6 +82,7 @@ class WebUI:
         self.star_catalog = star_catalog  # 48 图鉴（StarCatalog），可为 None
         self.names = names  # 群成员昵称缓存（MemberNames），可为 None
         self.up_recorder = up_recorder  # 每日 UP 记录（UpRecorder），可为 None
+        self.notifier = notifier  # 机器人私聊通知（Notifier），可为 None
         self.tokens = TokenStore()
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -111,6 +112,9 @@ class WebUI:
                 logger.error(f"【兑换WebUI】停止失败：{e}")
             self._server = None
 
+    def make_request_link(self, user_id: int, request_id: int) -> str:
+        return f"{self.root}/r/{self.tokens.issue(user_id)}/{int(request_id)}"
+
     def make_link(self, user_id: int) -> str:
         return f"{self.root}/w/{self.tokens.issue(user_id)}"
 
@@ -129,6 +133,8 @@ class WebUI:
             "entry_cost": self.entry_cost,
             "threshold": self.threshold,
             "tax_rate": float(getattr(self.db, "tax_rate", 4)),
+            "pending": [{"request_id": int(p["id"]), "name": self._card_info(p["card_type"], p["wife_id"])[0],
+                         "count": int(p["cnt"])} for p in self.db.get_pending_for_requester(user_id)],
             "cards": [
                 {
                     "id": int(c["id"]),
@@ -378,6 +384,7 @@ class WebUI:
                      "cards": [{"id": int(c["id"]), "sense": int(c["sense"]), "locked": int(c["locked"])} for c in cards]}
 
     def market_action(self, user_id: int, action: str, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        result = None
         try:
             if action == "sell":
                 kind = str(body.get("kind", ""))
@@ -392,17 +399,59 @@ class WebUI:
                     raise MarketError("没有这张卡牌")
                 self.db.create_request(user_id, kind, wid, self.parse_price(body.get("price")))
             elif action == "respond":
-                self.db.respond_request(user_id, self._as_int(body.get("id")), self._as_int(body.get("record_id")))
+                result = self.db.respond_request(user_id, self._as_int(body.get("id")), self._as_int(body.get("record_id")))
+            elif action == "buy":
+                seen = body.get("price")      # 买家看到的价格：与当前价格不一致（卖家刚改价）时拒绝
+                result = self.db.buy_sale(user_id, self._as_int(body.get("id")),
+                                          self.parse_price(seen) if seen not in (None, "") else None)
+            elif action == "reprice":
+                self.db.reprice_sale(user_id, self._as_int(body.get("id")), self.parse_price(body.get("price")))
+            elif action == "reprice_request":
+                self.db.reprice_request(user_id, self._as_int(body.get("id")), self.parse_price(body.get("price")))
             elif action in MARKET_ACTIONS:
-                fn = {"cancel_sell": self.db.cancel_sell, "buy": self.db.buy_sale, "cancel_request": self.db.cancel_request,
+                fn = {"cancel_sell": self.db.cancel_sell, "cancel_request": self.db.cancel_request,
                       "cancel_response": self.db.cancel_response, "accept": self.db.accept_response,
                       "reject": self.db.reject_response}[action]
-                fn(user_id, self._as_int(body.get("id")))
+                result = fn(user_id, self._as_int(body.get("id")))
             else:
                 return 404, {"ok": False, "error": "Not Found"}
         except MarketError as e:
             return 400, {"ok": False, "error": str(e)}
+        try:
+            self._notify_after(action, result)
+        except Exception as e:                      # 通知失败不影响交易结果
+            logger.warning(f"【通知】处理失败: {e}")
         return 200, {"ok": True, "state": self.build_state(user_id)}
+
+    # ---------------- 机器人主动通知 ----------------
+
+    def _tax_text(self) -> str:
+        return format(Decimal(str(getattr(self.db, "tax_rate", 4))).normalize(), "f")
+
+    def _notify(self, user_id: int, text: str):
+        qq = self.db.get_qqs([user_id]).get(int(user_id))
+        if qq:
+            self.notifier.send(qq, text)
+
+    def _notify_after(self, action: str, r: Optional[Dict[str, Any]]):
+        """出售成交、求购被回应、回应被同意 / 拒绝时，私聊通知对应的主人"""
+        if not r or self.notifier is None:
+            return
+        name = self._card_info(r["card_type"], r["wife_id"])[0] if "card_type" in r else ""
+        if action == "buy":
+            self._notify(r["seller_id"], f"【卡牌市场】您出售的「{name}」（情愫 {r['sense']}%）已被购买，"
+                                         f"扣除 {self._tax_text()}% 的税后获得 {fmt_coins(r['net'])} 金币。")
+        elif action == "respond":
+            self._notify(r["requester_id"], f"【卡牌市场】有人回应了您对「{name}」的求购（情愫 {r['sense']}%），"
+                                            f"请前往处理：{self.make_request_link(r['requester_id'], r['request_id'])}")
+        elif action == "accept":
+            self._notify(r["responder_id"], f"【卡牌市场】您对「{name}」的回应已被同意，获得 {fmt_coins(r['net'])} 金币。")
+        elif action == "reject":
+            self._notify(r["responder_id"], f"【卡牌市场】您对「{name}」的回应被拒绝了，卡牌已退回您的背包。")
+        if action in ("accept", "cancel_request"):  # 求购结束时，其余等待中的回应视为被拒绝
+            why = "求购者选择了其他回应" if action == "accept" else "求购已被取消"
+            for c in r.get("auto_rejected", []):
+                self._notify(c["user_id"], f"【卡牌市场】您对「{name}」的回应被拒绝了（{why}），卡牌已退回您的背包。")
 
     def fetch_image(self, wife_id: str) -> Optional[Tuple[bytes, str]]:
         """代理拉取成员照片（源站需要 Referer），带内存缓存；失败返回 None"""

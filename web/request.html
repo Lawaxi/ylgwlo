@@ -77,7 +77,11 @@
   .modal .box { width: 100%; max-width: 520px; max-height: 80vh; overflow: auto; background: var(--card); border-radius: 12px; padding: 18px; }
   .modal .mt { font-weight: 600; margin-bottom: 4px; }
   .modal .mh { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
-  .modal .row { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .modal .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+  .modal input {
+    width: 100%; font: inherit; padding: 9px 12px; border-radius: 8px; outline: none;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  }
   .toast {
     position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
     padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 4000;
@@ -97,6 +101,7 @@
       <div class="info"><div class="lab">回应将会获得（扣除手续费）</div><div class="val"><span id="net">-</span></div></div>
       <div class="act">
         <button id="cancelReq" class="ghost" hidden>取消求购</button>
+        <button id="editPrice" class="ghost" hidden>修改价格</button>
         <button id="respond" hidden>回应</button>
       </div>
     </div>
@@ -118,6 +123,14 @@
     <div class="mh">按情愫从高到低，点击一张卡牌用它回应；对方同意后卡牌将交给求购者</div>
     <div id="mgrid" class="grid"></div>
     <div class="row"><button class="ghost" id="mClose">取消</button></div>
+  </div>
+</div>
+<div id="pModal" class="modal" hidden>
+  <div class="box">
+    <div class="mt">修改求购价格</div>
+    <div class="mh">发布时已预付全价，修改后会按差额补扣或退还金币</div>
+    <input id="pInput" type="text" inputmode="decimal" autocomplete="off">
+    <div class="row"><button class="ghost" id="pCancel">取消</button><button id="pOk">确定</button></div>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -147,7 +160,7 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2200);
   }
   function showFatal(msg) {
-    $('app').hidden = true; $('modal').hidden = true;
+    $('app').hidden = true; $('modal').hidden = true; $('pModal').hidden = true;
     var f = $('fatal'); f.hidden = false;
     f.textContent = (msg || '加载失败') + '，请重新私聊机器人获取兑换链接';
   }
@@ -206,6 +219,7 @@
     $('net').textContent = ''; $('net').appendChild(coinPrice(netPrice(r.price)));
     $('respond').hidden = !(open && !r.mine);
     $('cancelReq').hidden = !(open && r.mine);
+    $('editPrice').hidden = !(open && r.mine);
     $('notice').hidden = open;
     $('notice').textContent = r.status === 'done' ? '该求购已完成' : '该求购已取消';
     $('listPanel').hidden = !open;
@@ -265,6 +279,26 @@
     }).catch(function () { toast('网络错误'); });
   };
   $('mClose').onclick = function () { $('modal').hidden = true; };
+
+  // 修改价格：求购者在这里改自己的求购价格（后端按差额补扣 / 退还；有待处理的回应时只能提高价格）
+  function tenths(v) { return Math.round(parseFloat(v) * 10); }
+  function closePrice() { $('pModal').hidden = true; }
+  function submitPrice() {
+    var v = $('pInput').value.trim();
+    if (!/^\d+(\.\d)?$/.test(v) || parseFloat(v) <= 0) { toast('请输入大于 0 的价格，最多一位小数'); return; }
+    if (tenths(v) === tenths(view.request.price)) { toast('价格没有变化'); return; }
+    closePrice();
+    act('reprice_request', { id: Number(reqId), price: v }, '价格已修改');
+  }
+  $('editPrice').onclick = function () {
+    if (!view) return;
+    $('pInput').value = view.request.price; $('pModal').hidden = false;
+    if ($('pInput').focus) $('pInput').focus();
+  };
+  $('pCancel').onclick = closePrice;
+  $('pOk').onclick = submitPrice;
+  $('pInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+  $('pModal').addEventListener('click', function (e) { if (e.target === $('pModal')) closePrice(); });
   $('cancelReq').onclick = function () {
     if (confirm('确认取消这条求购？所有回应都会被退回，预付的金币也会退还给您。')) act('cancel_request', { id: Number(reqId) }, '已取消求购');
   };

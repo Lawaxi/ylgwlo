@@ -66,6 +66,9 @@ class MemberNames:
             with self._lock:
                 self.sender_names.setdefault(str(group_id), {})[str(qq)] = name
 
+    def get_bot(self):
+        return self._get_bot()
+
     def _get_bot(self):
         if self.bot is not None:
             return self.bot
