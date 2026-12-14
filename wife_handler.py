@@ -29,6 +29,7 @@ class WifeHandler:
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
         self.star_in_birthday: List[int] = []
+        self.new_member_names: List[str] = []  # 最近一次每日同步新增的成员姓名
         
         # 每个群每天一个 UP 成员：group_id -> sid，持久化到文件，重启不丢
         self.up_file = Path("up_members.json")
@@ -180,13 +181,20 @@ class WifeHandler:
         msg = self.cfg.get("upAnnounceMsg", UP_ANNOUNCE_DEFAULT) if self.cfg else UP_ANNOUNCE_DEFAULT
         name = self.describe_star(star)
         rate = self.get_up_rate() * 100
+        text = None
         for args in ((name, rate), (name,)):
             try:
-                return msg % args
+                text = msg % args
+                break
             except (TypeError, ValueError):
                 continue
-        logger.warning("【配置格式错误】upAnnounceMsg 的占位符不正确，已改用默认文本")
-        return UP_ANNOUNCE_DEFAULT % (name, rate)
+        if text is None:
+            logger.warning("【配置格式错误】upAnnounceMsg 的占位符不正确，已改用默认文本")
+            text = UP_ANNOUNCE_DEFAULT % (name, rate)
+        names = self.new_member_names
+        if names:  # 有新增成员：空一行，追加到同一条消息里
+            text += f"\n\n新增成员：{','.join(names)}"
+        return text
 
     def download_star_data(self) -> str:
         return self.config.download_star_data()
@@ -537,6 +545,12 @@ class WifeHandler:
         Chance.reset_all()
         self.last_time.clear()  # 冷却重置：每人重置后可连抽两次，第二次起计冷却
         self.burst_used.clear()
+        # 重新获取成员数据，只增不减：本地没有的追加到 star_data.json 末尾（先同步，新成员也能成为今日 UP）
+        try:
+            self.new_member_names = self.config.sync_star_data()
+        except Exception as e:
+            self.new_member_names = []
+            logger.error(f"【成员同步】异常：{e}", exc_info=True)
         return self.roll_up(self.get_groups())
     
     def reset_user(self, user_id: int):

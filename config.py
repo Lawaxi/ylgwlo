@@ -3,6 +3,7 @@ from pathlib import Path
 import requests
 from datetime import datetime
 import time
+from astrbot.api import logger
 
 class Config:
 
@@ -41,35 +42,92 @@ class Config:
             self.download_star_data()
 
 
-    def download_star_data(self) -> str:
+    def _fetch_remote_members(self) -> list:
+        """从接口获取最新成员列表（转换为本地 star_data 的格式），失败时抛出异常"""
         api_url = "https://h5.48.cn/resource/json/allmembers_0.jsonp"
-    
+
         headers = {
             "User-Agent": "Mozilla/5.0",
             "Referer": "https://www.snh48.com/",
         }
-    
-        try:
-            params = {
-                "callback": "get_members_success",
-                "_": int(time.time() * 1000),
+
+        params = {
+            "callback": "get_members_success",
+            "_": int(time.time() * 1000),
+        }
+
+        response = requests.get(
+            api_url,
+            headers=headers,
+            params=params,
+            timeout=10
+        )
+        response.raise_for_status()
+
+        text = response.text.strip()
+        json_str = text[text.find("(") + 1:text.rfind(")")]
+        data = json.loads(json_str)
+
+        if not isinstance(data, dict) or "rows" not in data:
+            raise ValueError(f"接口返回格式异常: {text[:200]}")
+
+        return [
+            {
+                "s": m.get("sname", ""),
+                "sid": m.get("sid", ""),
+                "n": m.get("nickname", ""),
+                "g": m.get("gname", ""),
+                "t": m.get("tname", ""),
+                "p": m.get("pname", ""),
+                "i": m.get("pocket_id", "0"),
+                "birthday": m.get("birth_day", ""),
             }
-    
-            response = requests.get(
-                api_url,
-                headers=headers,
-                params=params,
-                timeout=10
-            )
-            response.raise_for_status()
-    
-            text = response.text.strip()
-            json_str = text[text.find("(") + 1:text.rfind(")")]
-            data = json.loads(json_str)
-    
-            if not isinstance(data, dict) or "rows" not in data:
-                raise ValueError(f"接口返回格式异常: {text[:200]}")
-    
+            for m in data["rows"]
+        ]
+
+    @staticmethod
+    def _member_key(m: dict) -> str:
+        sid = str(m.get("sid", "") or "").strip()
+        return sid if sid else f"{m.get('s', '')}|{m.get('p', '')}"
+
+    def sync_star_data(self) -> list:
+        """重新获取成员数据并与本地对比：只增不减，本地没有的追加到 star_data.json 末尾。
+        返回新增成员的姓名列表；获取失败或没有新增时返回空列表。"""
+        try:
+            remote = self._fetch_remote_members()
+        except Exception as e:
+            logger.error(f"【成员同步】获取失败: {e}")
+            return []
+
+        known = {self._member_key(m) for m in self.star_data}
+        added = []
+        for m in remote:
+            key = self._member_key(m)
+            if key in known:
+                continue
+            known.add(key)
+            added.append(m)
+
+        if not added:
+            logger.info("【成员同步】没有新增成员")
+            return []
+
+        try:
+            with open(self.star_data_file, "w", encoding="utf-8") as f:
+                json.dump(self.star_data + added, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            logger.error(f"【成员同步】写入 {self.star_data_file} 失败: {e}")
+            return []
+
+        self.star_data.extend(added)
+        names = [str(m.get("s", "")).strip() or str(m.get("sid", "")) for m in added]
+        logger.info(f"【成员同步】新增 {len(added)} 人: {','.join(names)}")
+        return names
+
+    def download_star_data(self) -> str:
+        try:
+            remote_members = self._fetch_remote_members()
+
             initial_members = [
                 {"s": "鞠婧祎", "sid": "10027", "n": "小鞠", "g": "明星殿堂", "t": "", "p": "SNH48 二期生", "i": "0", "birthday": "06.18"},
                 {"s": "李艺彤", "sid": "10031", "n": "发卡", "g": "明星殿堂", "t": "", "p": "SNH48 二期生", "i": "0", "birthday": "12.23"},
@@ -95,19 +153,7 @@ class Config:
                 {"s": "钟洁玟", "sid": "60015", "n": "钟钟", "g": "CGT", "t": "CII", "p": "GNZ48 十三期生", "i": "0", "birthday": "06.05"},
             ]
     
-            star_data = initial_members + [
-                {
-                    "s": m.get("sname", ""),
-                    "sid": m.get("sid", ""),
-                    "n": m.get("nickname", ""),
-                    "g": m.get("gname", ""),
-                    "t": m.get("tname", ""),
-                    "p": m.get("pname", ""),
-                    "i": m.get("pocket_id", "0"),
-                    "birthday": m.get("birth_day", ""),
-                }
-                for m in data["rows"]
-            ]
+            star_data = initial_members + remote_members
     
             with open(self.star_data_file, "w", encoding="utf-8") as f:
                 json.dump(star_data, f, ensure_ascii=False, indent=2)
