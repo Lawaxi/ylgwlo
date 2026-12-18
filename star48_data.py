@@ -10,6 +10,7 @@ star_data.json 中每项的 key（与 ylgwlo 插件 config.py 一致）：
   teams.json        队伍的显示顺序与样式（CSS 直接写在 json 里，可写渐变，实现左右双色）
 """
 import json
+import secrets
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -160,6 +161,12 @@ class StarCatalog:
         unknown = sorted(p for p in buckets if p not in order and p != OTHER_PERIOD)       # 不在表中的排在最末尾
         names = known + unknown + ([OTHER_PERIOD] if OTHER_PERIOD in buckets else [])
         return [{"name": p, "style": "", "members": buckets[p]} for p in names]
+
+    def portrait_candidates(self, count=5):
+        """随机选取不同的 48 成员，游戏只使用数字图片编号。"""
+        self._load()
+        ids = [sid for sid in self._index if sid.isascii() and sid.isdigit() and len(sid) <= 12]
+        return secrets.SystemRandom().sample(ids, min(count, len(ids)))
 
     def meta(self, wid: str) -> Dict[str, str]:
         """成员的队伍 / 期数（详情页用），找不到返回空"""

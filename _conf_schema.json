@@ -64,6 +64,21 @@
     "description": "WebUI 对外访问地址（发给用户的链接开头），如 http://1.2.3.4:5052 或 https://example.com/ylg；留空则为 http://localhost:端口",
     "default": ""
   },
+  "disabled_games": {
+    "type": "string",
+    "description": "停用游戏的标识，多个用逗号分隔。留空全部启用，填 hilo 可关闭 Hi-Lo。重载后生效。",
+    "default": ""
+  },
+  "hilo_bets": {
+    "type": "string",
+    "description": "Hi-Lo 每局可选金币档位，逗号分隔的 1 到 4 个整数，每档 10 到 999。默认选最低档，重载后生效。",
+    "default": "10,20,50"
+  },
+  "hilo_limit": {
+    "type": "int",
+    "description": "Hi-Lo 单局领取上限（含本金），至少为最高注额的两倍。超限方向不可选，全部超限时自动领取。只影响新局。",
+    "default": 1000
+  },
   "entry_cost": {
     "type": "int",
     "description": "兑换 1 次抽奖次数所需金币",

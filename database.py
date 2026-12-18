@@ -5,6 +5,7 @@
   users.coins              金币，改为 DECIMAL(12,1) 支持一位小数
   lottery_records.redeemed / idol_lottery_records.redeemed 卡牌是否已兑换（上架中、回应求购中的卡也记为 1）
   lottery_records.from_market / idol_lottery_records.from_market 此卡是否是市场交易所得
+  redeem_game_sessions / redeem_game_rounds  游戏当前局与结算流水
   market_orders            市场交易记录表（出售 / 求购 / 回应求购，无论是否完成）
 """
 import time
@@ -80,6 +81,41 @@ CREATE TABLE IF NOT EXISTS up_history (
 """
 
 
+GAME_PORTRAITS_SQL = """
+CREATE TABLE IF NOT EXISTS redeem_game_portraits (
+    photo_key CHAR(64) CHARACTER SET ascii PRIMARY KEY,
+    jpeg MEDIUMBLOB NOT NULL
+) ENGINE=InnoDB
+"""
+
+GAME_SESSIONS_SQL = """
+CREATE TABLE IF NOT EXISTS redeem_game_sessions (
+    user_id BIGINT NOT NULL,
+    game_key VARCHAR(32) NOT NULL,
+    round_key CHAR(32) NOT NULL,
+    stake INT NOT NULL DEFAULT 0,
+    state_json TEXT NOT NULL,
+    PRIMARY KEY (user_id, game_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+GAME_ROUNDS_SQL = """
+CREATE TABLE IF NOT EXISTS redeem_game_rounds (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    game_key VARCHAR(32) NOT NULL,
+    round_key CHAR(32) NOT NULL,
+    bet DECIMAL(12,1) NOT NULL,
+    net DECIMAL(12,1) NOT NULL,
+    balance DECIMAL(12,1) NOT NULL,
+    result_json TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_game_round (user_id, game_key, round_key),
+    KEY idx_game_history (user_id, game_key, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+
 class Database:
     def __init__(self, config: Dict[str, Any]):
         self.config = config
@@ -87,6 +123,14 @@ class Database:
         self.tables_present = {k: True for k in RECORD_TABLES}
         self.pool = self._create_pool()
         self._ensure_schema()
+        self.games_ready = False
+        try:
+            self._execute_update(GAME_PORTRAITS_SQL)
+            self._execute_update(GAME_SESSIONS_SQL)
+            self._execute_update(GAME_ROUNDS_SQL)
+            self.games_ready = True
+        except Exception as e:
+            logger.error(f"【游戏】建表失败，游戏暂不可用：{e}")
 
     @staticmethod
     def _parse_tax(value) -> Decimal:
@@ -387,6 +431,37 @@ class Database:
             raise RuntimeError(f"【MySQL 兑换异常】{e}")
         finally:
             cursor.close()
+            conn.close()
+
+    def save_portrait(self, key, data):
+        self._execute_update("INSERT INTO redeem_game_portraits (photo_key,jpeg) VALUES (%s,%s) "
+                             "ON DUPLICATE KEY UPDATE photo_key=photo_key", (key, data))
+
+    def game_portrait(self, key):
+        rows = self._execute_query("SELECT jpeg FROM redeem_game_portraits WHERE photo_key=%s", (key,))
+        return rows[0]["jpeg"] if rows else None
+
+    def active_games(self, user_id):
+        rows = self._execute_query(
+            "SELECT game_key FROM redeem_game_sessions WHERE user_id=%s AND stake>0", (user_id,))
+        return {r["game_key"] for r in rows}
+
+    @contextmanager
+    def game_transaction(self, user_id: int):
+        """使用 DBUtils 的 begin 标记事务，断线时不能自动重放其中的某条写入。"""
+        if not self.pool or not self.games_ready:
+            raise RuntimeError("游戏数据库未就绪")
+        conn = self.pool.connection()
+        try:
+            conn.begin()
+            with conn.cursor(pymysql.cursors.DictCursor) as cur:
+                cur.execute("SELECT coins FROM users WHERE id=%s FOR UPDATE", (user_id,))
+                yield cur, cur.fetchone()
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
             conn.close()
 
     # ====================== 市场 ======================

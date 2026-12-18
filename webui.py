@@ -5,6 +5,8 @@
 - token 仅保存在内存中，机器人（进程）不重启则始终有效
 """
 import json
+import hashlib
+from io import BytesIO
 from datetime import date
 import re
 import secrets
@@ -18,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from astrbot.api import logger
 
+from .games import GameManager, GameError, PhotoError
 from .database import (
     CARD_TYPES, KIND_OF_TYPE, ST_REQ_CANCEL, ST_REQ_DONE, ST_REQ_OPEN, MarketError, RedeemBlocked,
 )
@@ -71,7 +74,8 @@ class TokenStore:
 
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
-                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None, up_recorder=None, notifier=None):
+                 entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None, up_recorder=None, notifier=None,
+                 disabled_games="", hilo_bets=None, hilo_limit=1000):
         self.db = db
         self.host = host
         self.port = int(port)
@@ -84,6 +88,7 @@ class WebUI:
         self.up_recorder = up_recorder  # 每日 UP 记录（UpRecorder），可为 None
         self.notifier = notifier  # 机器人私聊通知（Notifier），可为 None
         self.tokens = TokenStore()
+        self.games = GameManager(db, self._game_portrait, disabled_games, hilo_bets, hilo_limit)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._img_cache: Dict[str, Tuple[float, Optional[Tuple[bytes, str]]]] = {}
@@ -127,6 +132,7 @@ class WebUI:
         cards = self.db.get_unredeemed_cards(user_id)
         return {
             "ok": True,
+            "games": self.games.listing(user_id),
             "nick": self._nicks(user["group_id"], [int(user["id"])]).get(int(user["id"]), ""),
             "coins": fmt_coins(user["coins"]),
             "entries": int(user["entries"]),
@@ -453,17 +459,46 @@ class WebUI:
             for c in r.get("auto_rejected", []):
                 self._notify(c["user_id"], f"【卡牌市场】您对「{name}」的回应被拒绝了（{why}），卡牌已退回您的背包。")
 
-    def fetch_image(self, wife_id: str) -> Optional[Tuple[bytes, str]]:
+    def _game_portrait(self):
+        """最多尝试五张。验证并留存小图，保证历史牌面不受源站换图影响。"""
+        from PIL import Image, ImageOps
+        ids = self.star_catalog.portrait_candidates() if self.star_catalog else []
+        for attempt in range(5 if ids else 0):
+            sid = ids[attempt % len(ids)]
+            try:
+                result = self.fetch_image(sid, game=True)
+                if not result:
+                    continue
+                with Image.open(BytesIO(result[0])) as photo:
+                    if min(photo.size) < 48 or photo.width * photo.height > 20000000:
+                        raise ValueError("图片尺寸无效")
+                    photo.load()
+                    thumb = ImageOps.exif_transpose(photo).convert("RGB")
+                    thumb.thumbnail((320, 448))
+                    out = BytesIO()
+                    thumb.save(out, "JPEG", quality=87)
+                    data = out.getvalue()
+            except Exception as exc:
+                with self._img_lock:
+                    self._img_cache.pop(sid, None)
+                logger.info(f"【游戏】跳过不可用照片 {sid}: {exc}")
+                continue
+            key = hashlib.sha256(data).hexdigest()
+            self.db.save_portrait(key, data)
+            return key
+        raise PhotoError("取图失败，请重试")
+
+    def fetch_image(self, wife_id: str, game=False) -> Optional[Tuple[bytes, str]]:
         """代理拉取成员照片（源站需要 Referer），带内存缓存；失败返回 None"""
         now = time.time()
         with self._img_lock:
             hit = self._img_cache.get(wife_id)
-            if hit and (hit[1] is not None or now - hit[0] < 600):
+            if hit and (hit[1] is not None or (not game and now - hit[0] < 600)):
                 return hit[1]
         result: Optional[Tuple[bytes, str]] = None
         try:
             import requests
-            resp = requests.get(IMAGE_API.format(wife_id), headers=IMAGE_HEADERS, timeout=5)
+            resp = requests.get(IMAGE_API.format(wife_id), headers=IMAGE_HEADERS, timeout=(2, 3) if game else 5)
             ctype = resp.headers.get("Content-Type", "image/jpeg")
             if resp.status_code == 200 and ctype.startswith("image/") and resp.content:
                 result = (resp.content, ctype)
@@ -578,6 +613,11 @@ def _make_handler(webui: WebUI):
                 if len(parts) == 2 and parts[0] == "static" and parts[1] in STATIC_FILES:
                     data = (WEB_DIR / STATIC_FILES[parts[1]]).read_bytes()
                     return self._send(200, data, "image/webp", {"Cache-Control": "public, max-age=86400"})
+                if len(parts) == 2 and parts[0] == "game-photo" and re.fullmatch(r"[0-9a-f]{64}", parts[1]):
+                    data = webui.db.game_portrait(parts[1])
+                    if not data:
+                        return self._text(404, "no image")
+                    return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=31536000, immutable"})
                 if len(parts) == 2 and parts[0] == "img" and parts[1].isdigit() and len(parts[1]) <= 12:
                     img = webui.fetch_image(parts[1])
                     if img is None:
@@ -591,13 +631,13 @@ def _make_handler(webui: WebUI):
         def do_POST(self):
             try:
                 parts = [p for p in urlsplit(self.path).path.split("/") if p]
-                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem", "lock") + MARKET_ACTIONS:
+                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem", "lock", "game") + MARKET_ACTIONS:
                     return self._text(404, "Not Found")
                 uid = self._user_from_token(parts[1])
                 if uid is None:
                     return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                 length = int(self.headers.get("Content-Length") or 0)
-                if length > 64 * 1024:
+                if length < 0 or length > 64 * 1024:
                     return self._json(413, {"ok": False, "error": "请求过大"})
                 raw = self.rfile.read(length) if length else b""
                 try:
@@ -605,7 +645,16 @@ def _make_handler(webui: WebUI):
                 except (ValueError, UnicodeDecodeError):
                     return self._json(400, {"ok": False, "error": "参数错误"})
                 body = body if isinstance(body, dict) else {}
-                if parts[2] == "entry":
+                if parts[2] == "game":
+                    if not webui.db.games_ready:
+                        return self._json(503, {"ok": False, "error": "游戏暂不可用，请联系管理员检查建表权限"})
+                    try:
+                        code, data = 200, webui.games.handle(uid, body)
+                    except PhotoError as e:
+                        code, data = 503, {"ok": False, "photoFailed": True, "error": str(e)}
+                    except GameError as e:
+                        code, data = 400, {"ok": False, "error": str(e)}
+                elif parts[2] == "entry":
                     code, data = webui.exchange_entry(uid)
                 elif parts[2] == "lock":
                     code, data = webui.set_lock(uid, body)

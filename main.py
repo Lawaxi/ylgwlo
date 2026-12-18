@@ -56,6 +56,21 @@ class YlgwloRedeemPlugin(Star):
         self.login = None
         if config.get("web_enable", True):
             web_root = str(config.get("web_root", "") or "").strip()
+            try:
+                amounts = str(config.get("hilo_bets", "10,20,50")).replace("，", ",").split(",")
+                hilo_bets = sorted(set(int(x.strip()) for x in amounts))
+                if not 1 <= len(hilo_bets) <= 4 or not 10 <= hilo_bets[0] <= hilo_bets[-1] <= 999:
+                    raise ValueError
+            except (TypeError, ValueError):
+                logger.warning("【游戏】Hi-Lo 注额配置无效，使用 10、20、50 金币")
+                hilo_bets = None
+            try:
+                hilo_limit = int(config.get("hilo_limit", 1000))
+                if not 2 * max(hilo_bets or [50]) <= hilo_limit <= 999999:
+                    raise ValueError
+            except (TypeError, ValueError):
+                hilo_limit = max(1000, 2 * max(hilo_bets or [50]))
+                logger.warning(f"【游戏】领取上限配置无效，使用 {hilo_limit} 金币")
             self.webui = WebUI(
                 self.db,
                 host=str(config.get("web_host", "0.0.0.0") or "0.0.0.0"),
@@ -67,6 +82,9 @@ class YlgwloRedeemPlugin(Star):
                 star_catalog=StarCatalog(str(config.get("star_data_file", "star_data.json") or "star_data.json")),
                 names=self.names,
                 up_recorder=self.up_recorder,
+                disabled_games=config.get("disabled_games", ""),
+                hilo_bets=hilo_bets,
+                hilo_limit=hilo_limit,
                 notifier=Notifier(self.names, bool(config.get("notify_enable", True))),
             )
             if self.webui.start():
