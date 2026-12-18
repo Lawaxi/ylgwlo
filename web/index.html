@@ -2,38 +2,51 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>兑换</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <style>
   :root {
     --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
     --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
+    --nav-tint: #e4efff; --nav-ink: #205ebe;
     --bar: #3b82f6;
     --red: #e5484d;            /* 危险操作（下架等） */            /* 群排名的柱状条 */
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
+    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; --nav-tint: #233751; --nav-ink: #97c2ff; }
   }
   * { box-sizing: border-box; }
+  html { width: 100%; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  /* 避免 iOS 在输入框获得焦点时自动放大页面。 */
+  @media (pointer: coarse) {
+    body .search, body .modal input { font-size: 16px; }
+  }
   [hidden] { display: none !important; }   /* 否则 .subs / .chips 等设了 display 的元素会无视 hidden */
   body {
-    margin: 0; background: var(--bg); color: var(--text);
+    width: 100%; margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    padding: 16px 14px calc(88px + env(safe-area-inset-bottom));
+    padding: 0 max(12px, env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
   .wrap { max-width: 860px; margin: 0 auto; }
+  /* 导航跟随顶部账号栏，滚动时不挡住卡牌上的锁。 */
   .top {
-    background: var(--card); border-radius: 12px; padding: 14px 16px;
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+    position: sticky; top: 0; z-index: 1100; background: var(--bg);
+    display: flex; align-items: center; gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top)) 0 12px;
   }
+  .account { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 20px; }
   .uid { font-weight: 600; display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
   .uid small { color: var(--muted); font-weight: 400; margin-right: 6px; flex: none; }
-  .uid span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(14em, 60vw); }
-  .stat { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 17px; }
-  .stat img { width: 26px; height: 26px; }
-  .spacer { flex: 1; }
+  .uid span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14em; }
+  .balances, .stat { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+  .stat { gap: 3px; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .stat img { width: 22px; height: 22px; }
+  @media (max-width: 620px) {
+    .uid { flex-basis: 100%; }
+    .top { gap: 8px; }
+    .stat { font-size: 14px; }
+  }
   button {
     font: inherit; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer;
     background: var(--accent); color: #fff;
@@ -41,31 +54,75 @@
   button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
   button:disabled { opacity: .45; cursor: not-allowed; }
   button.orange { background: var(--orange); }
-  .exch { display: inline-flex; align-items: center; gap: 6px; }
+  .exch {
+    display: inline-flex; align-items: center; gap: 4px; padding: 10px;
+    background: var(--nav-tint); color: var(--nav-ink); border-radius: 12px;
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
   .exch img { width: 18px; height: 18px; }
-
-  /* 页签：左右切换栏，激活的与下方白色容器连成一体 */
-  .tabs { display: flex; align-items: flex-end; margin: 18px 0 0; }
-  .tab {
-    padding: 13.75px 24px; font-weight: 600; font-size: 16px; background: transparent; color: var(--muted);
-    border: 0; border-radius: 10px 10px 0 0;
+  @media (max-width: 380px) {
+    .exch { padding-inline: 7px; }
+    .exch .extra { display: none; }
   }
-  .tab.on { background: var(--card); color: var(--text); }
-  /* 「卡」：点开后变成两行，上面是文字，下面均分为 48 / 地偶 */
-  .tabcard { display: flex; flex-direction: column; align-items: stretch; text-align: center; cursor: pointer; padding-bottom: 6px; }
-  .tabcard.on {padding: 0;}
-  .tabcard .tsub { display: flex; margin-top: 4px; overflow: hidden; }
-  .tabcard .tsub button {
-    flex: 1; padding: 2px 14px; font-size: 13px; font-weight: 600; border-radius: 0;
-    background: transparent; color: var(--muted);
-    white-space: nowrap;
-  }
-  .tabcard .tsub button.on { background: var(--accent); color: #fff; }
-  .panel { background: var(--card); border-radius: 0 12px 12px 12px; padding: 14px; }
-  .panel.second { border-top-left-radius: 12px; }
 
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
-  .bar h2 { margin: 0; font-size: 16px; flex: 1; }
+  /* 主导航：菜单打开时点外部只收起菜单。 */
+  .nav { position: relative; flex: none; }
+  .icon {
+    width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor;
+    stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .nav-toggle {
+    position: relative; z-index: 1; display: grid; place-items: center;
+    width: 46px; height: 46px; padding: 0; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 5px 13px rgba(42,108,226,.27);
+  }
+  .nav-toggle .icon { width: 24px; height: 24px; stroke-width: 2; }
+  .nav-toggle[aria-expanded="true"] .open-icon,
+  .nav-toggle[aria-expanded="false"] .close-icon { display: none; }
+  .nav-shade { position: fixed; inset: 0; touch-action: none; background: rgba(13,25,49,.20); }
+  .nav-list {
+    position: absolute; z-index: 1; top: calc(100% + 9px); right: 0;
+    width: min(204px, 85vw); max-height: calc(100vh - 100px - env(safe-area-inset-top));
+    max-height: calc(100dvh - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto; overscroll-behavior: contain; padding: 7px;
+    border: 1px solid var(--line); border-radius: 17px; background: var(--card);
+    box-shadow: 0 10px 32px rgba(16,32,56,.16); transform-origin: top right;
+  }
+  .nav-heading { margin: 5px 12px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .nav-list button {
+    width: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px;
+    padding: 10px 12px; text-align: left; background: transparent; color: var(--text); border-radius: 10px;
+  }
+  @media (hover: hover) { .nav-list button:hover { background: var(--bg); } }
+  .nav-list [aria-current="page"] { color: var(--nav-ink); background: var(--nav-tint); font-weight: 600; }
+  .nav-list [aria-current="page"]::after {
+    content: ""; margin-left: auto; margin-right: 3px; width: 5px; height: 10px;
+    border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px);
+  }
+  /* 只在两个菜单大类之间插入 hr。 */
+  .nav-list hr { border: 0; border-top: 1px solid var(--line); margin: 5px 10px; }
+  @keyframes nav-open { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
+  @media (prefers-reduced-motion: no-preference) {
+    .nav-list { animation: nav-open .15s ease-out; }
+    .switch .thumb { transition: transform .18s ease; }
+  }
+  .panel { background: var(--card); border-radius: 16px; padding: 14px; }
+  .panel-head, .panel-head h2, .bar { display: flex; align-items: center; gap: 8px; }
+  .panel-head {
+    justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--line);
+  }
+  .panel-head h2 { margin: 0; font-size: 18px; }
+  .panel-head .icon { color: var(--accent); width: 23px; height: 23px; }
+  .bar { flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; }
+  #count { margin-right: auto; font-weight: 600; }
+  .bar button { padding: 7px 9px; }
+  @media (max-width: 380px) {
+    .panel { padding: 11px; }
+    .panel-head h2 { font-size: 16px; gap: 5px; }
+    .bar { gap: 5px; }
+    .bar button { padding-inline: 6px; }
+  }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
   .c {
     position: relative; background: var(--card); border: 2px solid var(--gray); border-radius: 8px;
@@ -85,7 +142,9 @@
     display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer;
     background: rgba(0,0,0,.45); color: #fff;
   }
-  .lock.on .lock.sysl { background: rgba(0,0,0,.65); cursor: not-allowed; }
+  .lock .icon { width: 16px; height: 16px; stroke-width: 2.2; pointer-events: none; }
+  .lock.on { background: rgba(0,0,0,.65); }
+  .lock.sysl { color: #d5dae1; cursor: not-allowed; }
   .c.ghost .ph img { filter: grayscale(1) opacity(.4); }
   .c.ghost .n { color: var(--muted); }
   .c.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
@@ -127,31 +186,36 @@
   }
   .dock.on { display: block; }
   .dock .in { max-width: 860px; margin: 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-  .dock .in button {
-    white-space: nowrap;}
+  .dock .in button { white-space: nowrap; }
   .dock .t { margin-right: auto; }
   .dock .t b { color: var(--orange); font-size: 17px; }
+  @media (max-width: 440px) {
+    .dock { padding-inline: 10px; }
+    .dock .in { gap: 5px; flex-wrap: wrap; font-size: 14px; }
+    .dock .in button { padding: 9px clamp(7px, 5vw - 9px, 13px); }
+    .dock .t { white-space: nowrap; }
+  }
   .toast {
     position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
     padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2000;
   }
   .toast.on { opacity: 1; }
 
-  /* 背包 / 图鉴 滑块 */
-  .mode {
-    position: relative; display: inline-flex; padding: 2px; margin: 0 0 6px auto; align-self: center;
-    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  /* 卡牌和群排名共用面板内的分段按钮。 */
+  .switch {
+    position: relative; display: flex; padding: 3px; border-radius: 12px;
+    background: var(--bg); width: clamp(128px, 38vw, 160px); touch-action: pan-y;
   }
-  .mode .thumb {
-    position: absolute; left: 2px; top: 2px; width: 54px; height: 28px; border-radius: 14px;
-    background: var(--accent); transition: transform .2s ease;
+  .switch .thumb {
+    position: absolute; inset: 3px auto 3px 3px; width: calc(50% - 3px);
+    border-radius: 9px; background: var(--accent); box-shadow: 0 2px 5px rgba(52,120,220,.18);
   }
-  .mode.right .thumb { transform: translateX(54px); }
-  .mode button {
-    position: relative; z-index: 1; width: 54px; height: 28px; padding: 0; border-radius: 14px;
-    background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
+  .switch.right .thumb { transform: translateX(100%); }
+  .switch button {
+    position: relative; flex: 1; min-height: 35px; padding: 0;
+    background: transparent; color: var(--muted); font-size: 14px; font-weight: 600;
   }
-  .mode button.on { color: #fff; }
+  .switch button[aria-pressed="true"] { color: #fff; }
   .fatal {
     margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px;
     text-align: center; color: var(--text);
@@ -206,45 +270,69 @@
 </head>
 <body>
 <div class="wrap" id="app">
-  <div id="banners"></div>
-  <div class="top">
-    <div class="uid"><small>账号</small><span id="uid">-</span></div>
-    <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
-    <div class="stat" title="抽奖次数"><img src="../static/fate.webp" alt="抽奖次数"><span id="entries">-</span></div>
-    <div class="spacer"></div>
-    <button id="exch" class="exch" disabled>
-      兑换 1 次抽奖 <img src="../static/primogem.webp" alt=""><span id="cost">20</span>
-    </button>
-  </div>
-
-  <div class="tabs">
-    <div class="tab tabcard on" id="tabCard">
-      <div class="tl">卡</div>
-      <div class="tsub" id="cardSub">
-        <button id="tab48" class="on">48</button>
-        <button id="tabIdol">地偶</button>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <g id="iconCards"><rect x="7" y="3" width="13" height="17" rx="2"/><path d="M4 6 2.5 18a2 2 0 0 0 1.8 2.2L12 22M13.5 7.5l3 4-3 4-3-4z"/></g>
+      <g id="iconMarket"><path d="M4 11v9h16v-9M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 8ZM9 20v-6h6v6"/></g>
+      <g id="iconGroup"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v1a6 6 0 0 0 5 6m11-7h4v1a6 6 0 0 1-5 6M12 14v5m-5 2h10m-8 0 1-2h4l1 2"/></g>
+      <g id="lockBody"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M12 14.5v2"/></g>
+      <g id="iconLocked"><use href="#lockBody"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3"/></g>
+      <g id="iconUnlocked"><use href="#lockBody" x="-1.5"/><path d="M13.5 10V6.5a4 4 0 0 1 8 0V8"/></g>
+    </defs>
+  </svg>
+  <template id="lockTemplate">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use/></svg>
+  </template>
+  <header class="top">
+    <div class="account">
+      <div class="uid"><small>账号</small><span id="uid">-</span></div>
+      <div class="balances">
+        <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
+        <div class="stat" title="抽奖次数"><img src="../static/fate.webp" alt="抽奖次数"><span id="entries">-</span></div>
       </div>
     </div>
-    <button class="tab" id="tabMarket">市场</button>
-    <div class="tab tabcard" id="tabGroup">
-      <div class="tl">群</div>
-      <div class="tsub" id="groupSub">
-        <button id="grpSub48" class="on">48</button>
+    <button id="exch" class="exch" title="兑换 1 次抽奖" disabled>
+      <span>兑换 1 次<span class="extra">抽奖</span></span><img src="../static/primogem.webp" alt="金币"><span id="cost">20</span>
+    </button>
+    <nav class="nav" id="nav" aria-label="页面切换">
+      <div class="nav-shade" id="navShade" hidden></div>
+      <button class="nav-toggle" id="navToggle" aria-label="切换页面" aria-expanded="false" aria-controls="navList">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path class="open-icon" d="M4 6h16M4 12h16M4 18h11"/>
+          <path class="close-icon" d="m6 6 12 12M18 6 6 18"/>
+        </svg>
+      </button>
+      <div class="nav-list" id="navList" hidden>
+        <div role="group" aria-labelledby="navCards">
+          <div class="nav-heading" id="navCards">卡牌</div>
+          <button data-page="48"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconCards"/></svg>48</button>
+          <button data-page="idol"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconCards"/></svg>地偶</button>
+          <button data-page="market"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconMarket"/></svg>市场</button>
+          <button data-page="group"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconGroup"/></svg>群排名</button>
+        </div>
+      </div>
+    </nav>
+  </header>
+  <div id="banners"></div>
+
+  <div class="panel" id="panel">
+    <div class="panel-head">
+      <h2 id="pageTitle" aria-live="polite"></h2>
+      <div class="switch" id="mode" role="group" aria-label="卡牌视图">
+        <span class="thumb"></span>
+        <button id="mBag">背包</button>
+        <button id="mBook">图鉴</button>
+      </div>
+      <div class="switch" id="groupSub" role="group" aria-label="群排名类别" hidden>
+        <span class="thumb"></span>
+        <button id="grpSub48">48</button>
         <button id="grpSubIdol">地偶</button>
       </div>
     </div>
-    <div class="mode" id="mode">
-      <span class="thumb"></span>
-      <button id="mBag" class="on">背包</button>
-      <button id="mBook">图鉴</button>
-    </div>
-  </div>
-
-  <div class="panel" id="panel">
     <!-- 背包：我拥有的卡牌 -->
     <section id="bag">
       <div class="bar">
-        <h2>我的卡牌 <span id="count" style="color:var(--muted);font-weight:400"></span></h2>
+        <span id="count"></span>
         <button id="selLow" class="ghost" disabled>一键选中未带走</button>
         <button id="clear" class="ghost" disabled>取消选择</button>
       </div>
@@ -321,7 +409,8 @@
     '<circle cx="150" cy="150" r="58" fill="#aeb4c1"/><path d="M40 400c0-82 49-132 110-132s110 50 110 132z" fill="#aeb4c1"/></svg>');
   var $ = function (id) { return document.getElementById(id); };
 
-  var page = '48';                                  // 当前页：'48' | 'idol' | 'market'
+  var navItems = $('navList').querySelectorAll('button[data-page]');
+  var page = '48';                                  // 当前页：'48' | 'idol' | 'market' | 'group'
   var mode = 'bag';                                 // 背包 / 图鉴：全局一个，切换 48 / 地偶页签时不变（bag 背包 / book 图鉴）
   var idolBagSort = 'sense';                        // 地偶背包：sense 情愫排序 / member 成员排序
   var sub48 = 'period';                             // 48 图鉴的分类方式：'period' 按期数 / 'team' 按团
@@ -338,7 +427,6 @@
   var ghostSel = null;                              // 图鉴里选中的一张未收集的卡 {kind, wid, name}，只能选一张，用于求购
   var groupData = null;                             // 群排名数据（用到时才加载）
   var groupKind = '48';                             // 群排名当前显示：'48' | 'idol'
-  var lastCard = '48';                              // 「卡」里最近用的是 48 还是地偶，从别的页签点回「卡」时恢复
   var market = null;                                // 市场数据（用到时才加载）
   var query = '';                                   // 图鉴搜索词（非空时显示所有匹配的卡牌，隐藏分类标签）
   var SEARCH_LIMIT = 200;
@@ -467,7 +555,9 @@
     if (!ghost) {
       // 右上角小锁：默认打开；点击上锁(1)，再点解锁(0)；系统锁定(2)不可点击
       var lk = el('span', 'lock' + (locked  ? ' on' : '') + (sys ? ' sysl' : ''));
-      lk.appendChild(el('i', 'fa-solid ' + (locked  ? 'fa-lock' : 'fa-lock-open')));
+      var icon = $('lockTemplate').content.firstElementChild.cloneNode(true);
+      icon.firstElementChild.setAttribute('href', locked ? '#iconLocked' : '#iconUnlocked');
+      lk.appendChild(icon);
       lk.title = sys ? '系统锁定，不可修改' : (locked  ? '已上锁，点击解锁' : '点击上锁');
       lk.onclick = function (ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();   // 不触发选中
@@ -552,7 +642,7 @@
       });
     }
     var ready = page === '48' ? !!state : !!books.idol;
-    $('count').textContent = items.length ? '(' + items.length + ')' : '';
+    $('count').textContent = ready ? '共 ' + items.length + ' 张' : '';
     $('empty').textContent = ready ? '还没有卡牌，去群里抽几个老婆吧~' : '加载中…';
     $('empty').hidden = items.length > 0;
     // 一键选中未带走：已上锁(1)和系统锁定(2)的卡不选
@@ -692,21 +782,26 @@
     $('cost').textContent = state.entry_cost;
     $('exch').disabled = busy || parseFloat(state.coins) < state.entry_cost;
   }
+  function renderSwitch(id, right) {
+    var bar = $(id), buttons = bar.querySelectorAll('button');
+    bar.classList.toggle('right', right);
+    buttons[0].setAttribute('aria-pressed', String(!right));
+    buttons[1].setAttribute('aria-pressed', String(right));
+  }
   function renderModeUI() {
     var m = mode;
     var isCard = page === '48' || page === 'idol';
-    $('tabCard').classList.toggle('on', isCard);
-    $('cardSub').hidden = !isCard;                           // 点开「卡」后下面一行均分为 48 / 地偶
-    $('tab48').classList.toggle('on', page === '48');
-    $('tabIdol').classList.toggle('on', page === 'idol');
-    $('tabMarket').classList.toggle('on', page === 'market');
-    $('tabGroup').classList.toggle('on', page === 'group');
+    navItems.forEach(function (item) {
+      if (item.dataset.page !== page) { item.removeAttribute('aria-current'); return; }
+      if (!item.hasAttribute('aria-current')) {
+        item.setAttribute('aria-current', 'page');
+        $('pageTitle').textContent = item.textContent;
+        $('pageTitle').prepend(item.querySelector('.icon').cloneNode(true));
+      }
+    });
     $('groupSub').hidden = page !== 'group';
-    $('panel').classList.toggle('second', !isCard);
-    $('mode').hidden = !isCard;                              // 市场、群没有背包 / 图鉴之分
-    $('mode').classList.toggle('right', m === 'book');
-    $('mBag').classList.toggle('on', m === 'bag');
-    $('mBook').classList.toggle('on', m === 'book');
+    $('mode').hidden = !isCard;
+    renderSwitch('mode', m === 'book');
     $('sub').hidden = !(page === '48' && m === 'book');      // 只有 48 图鉴可选 按期数 / 按团
     $('subPeriod').classList.toggle('on', sub48 === 'period');
     $('subTeam').classList.toggle('on', sub48 === 'team');
@@ -732,7 +827,7 @@
   }
 
   /* ---------- 数据加载 ---------- */
-  // 自己的求购收到了还没同意 / 拒绝的回应：页面最上方横幅提醒，点击跳转到该求购
+  // 自己的求购收到了还没同意 / 拒绝的回应：账号栏下方横幅提醒，点击跳转到该求购
   function renderBanners() {
     var box = $('banners'); box.textContent = '';
     (state.pending || []).forEach(function (p) {
@@ -773,7 +868,7 @@
   function setPage(p) {
     if (p === page) return;
     page = p; resetView();
-    if (p === '48' || p === 'idol') lastCard = p;
+    window.scrollTo(0, 0);
     renderMain(); ensureData();
   }
   function setMode(m) {
@@ -977,8 +1072,7 @@
     groupKind = k; renderGroup();
   }
   function renderGroup() {
-    $('grpSub48').classList.toggle('on', groupKind === '48');
-    $('grpSubIdol').classList.toggle('on', groupKind === 'idol');
+    renderSwitch('groupSub', groupKind === 'idol');
     var box = $('grpList'); box.textContent = '';
     if (!groupData) { box.appendChild(el('div', 'empty small', '加载中…')); return; }
     var list = groupData.kinds[groupKind] || [];
@@ -1024,6 +1118,8 @@
   }
 
   /* ---------- 事件 ---------- */
+  // 部分 WebKit 内核仍会把双指手势交给页面处理。
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
   var searchTimer = null;
   $('q').addEventListener('input', function () {
     clearTimeout(searchTimer);
@@ -1033,11 +1129,25 @@
       renderBookCards();
     }, 150);
   });
-  $('tab48').onclick = function () { setPage('48'); };
-  $('tabIdol').onclick = function () { setPage('idol'); };
-  $('tabMarket').onclick = function () { setPage('market'); };
-  $('tabGroup').onclick = function () { setPage('group'); };
-  $('tabCard').onclick = function () { if (page !== '48' && page !== 'idol') setPage(lastCard); };   // 已在「卡」里时，由下面的 48 / 地偶切换
+  function setNavOpen(open) {
+    $('navToggle').setAttribute('aria-expanded', String(open));
+    $('navShade').hidden = $('navList').hidden = !open;
+  }
+  function closeNav() {
+    setNavOpen(false);
+    $('navToggle').focus({ preventScroll: true });
+  }
+  $('navToggle').onclick = function () { setNavOpen($('navList').hidden); };
+  $('navShade').onclick = closeNav;
+  navItems.forEach(function (item) {
+    item.onclick = function () { closeNav(); setPage(item.dataset.page); };
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('navList').hidden) closeNav();
+  });
+  document.addEventListener('focusin', function (e) {
+    if (!$('navList').hidden && !$('nav').contains(e.target)) setNavOpen(false);
+  });
   $('grpSub48').onclick = function () { setGroupKind('48'); };
   $('grpSubIdol').onclick = function () { setGroupKind('idol'); };
   $('mBag').onclick = function () { setMode('bag'); };
@@ -1055,8 +1165,11 @@
   $('mode').addEventListener('touchend', function (e) {
     if (touchX === null) return;
     var dx = e.changedTouches[0].clientX - touchX; touchX = null;
-    if (dx > 12) setMode('book'); else if (dx < -12) setMode('bag');
+    if (Math.abs(dx) <= 12) return;
+    if (e.cancelable) e.preventDefault();   // 滑动后不再触发起点按钮的点击
+    setMode(dx > 0 ? 'book' : 'bag');
   });
+  $('mode').addEventListener('touchcancel', function () { touchX = null; });
   $('subPeriod').onclick = function () { setSub('period'); };
   $('subTeam').onclick = function () { setSub('team'); };
 
