@@ -1,4 +1,4 @@
-"""游戏注册、持久化与结算。游戏只负责 initial/view/play/cashout/swap 规则。
+"""游戏注册、持久化与结算。即时游戏与等待外部抽卡的游戏共享钱包和历史。
 会话内保存锁定本金和牌局，每次操作轮换凭证。终局流水记整局净收益。
 """
 import json
@@ -20,12 +20,14 @@ class NeedPortrait(Exception):
 
 
 class GameManager:
-    def __init__(self, db, portrait_loader, disabled="", hilo_bets=None, hilo_limit=1000):
+    def __init__(self, db, portrait_loader, disabled="", hilo_bets=None, hilo_limit=1000, card_info=None):
         from .hilo import HiLo
+        from .sense import Sense
         self.db = db
         self.games = {}
         self.disabled = {s.strip().lower() for s in str(disabled).replace("，", ",").split(",")}
         self.portrait_loader = portrait_loader
+        self.register(Sense(card_info))
         self.register(HiLo(hilo_bets, hilo_limit))
 
     def register(self, game):
@@ -60,6 +62,15 @@ class GameManager:
                 raise GameError("金币精度不符，请检查数据库")
         return updated
 
+    @staticmethod
+    def history_page(cur, uid, game, before=None):
+        size = getattr(game, "history_size", 5)
+        cur.execute("SELECT id,result_json FROM redeem_game_rounds WHERE user_id=%s AND game_key=%s "
+                    "AND id<%s ORDER BY id DESC LIMIT %s", (uid, game.key, before or 2**63-1, size + 1))
+        rows = cur.fetchall()
+        return {"history": [json.loads(r["result_json"]) for r in rows[:size]],
+                "before": rows[size-1]["id"] if len(rows) > size else None}
+
     def handle(self, uid, body):
         key, action = body.get("game"), body.get("action")
         game = self.games.get(key) if isinstance(key, str) else None
@@ -70,20 +81,20 @@ class GameManager:
             with self.db.game_transaction(uid) as (cur, user):
                 if not user:
                     raise GameError("账号不存在")
-                cur.execute("SELECT id,result_json FROM redeem_game_rounds WHERE user_id=%s AND game_key=%s "
-                            "AND id<%s ORDER BY id DESC LIMIT 6", (uid, key, before or 2**63-1))
-                rows = cur.fetchall()
-            return {"ok": True, "history": [json.loads(r["result_json"]) for r in rows[:5]],
-                    "before": rows[4]["id"] if len(rows) > 5 else None}
-        if not game or action not in ("state", "play", "cashout", "swap"):
+                return {"ok": True, **self.history_page(cur, uid, game, before)}
+        if not game or action not in ("state", "play", "cashout", "swap", "finish"):
             raise GameError("游戏或操作不存在")
         token = body.get("round")
         if action != "state" and (not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{32}", token)):
             raise GameError("局号无效，请重新同步")
         disabled = key in self.disabled
-        if disabled and action not in ("state", "cashout"):
+        if disabled and action not in ("state", "cashout", "finish"):
             raise GameError("游戏已停用，仅可领取")
 
+        if hasattr(game, "handle"):
+            return game.handle(self, uid, body, disabled)
+        if action == "finish":
+            raise GameError("游戏或操作不存在")
         try:
             return self._apply(uid, game, action, token, disabled, body, None)
         except NeedPortrait:

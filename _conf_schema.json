@@ -66,7 +66,7 @@
   },
   "disabled_games": {
     "type": "string",
-    "description": "停用游戏的标识，多个用逗号分隔。留空全部启用，填 hilo 可关闭 Hi-Lo。重载后生效。",
+    "description": "停用游戏的标识，多个用逗号分隔。留空全部启用，sense 关闭猜情愫，hilo 关闭 Hi-Lo。重载后生效。",
     "default": ""
   },
   "hilo_bets": {

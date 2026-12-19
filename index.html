@@ -1,0 +1,2152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>兑换</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
+    --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
+    --nav-tint: #e4efff; --nav-ink: #205ebe;
+    --bar: #3b82f6;
+    --red: #d82f4c; --red-ink: #d82f4c;       /* 危险 / 未中 */
+    --green: #09835e; --green-ink: #09835e; --green-soft: #d1f8ea;   /* 猜中 / 领取 */
+    --win-bg: #e0faf2; --loss-bg: #ffe8ef; --r-btn: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; --nav-tint: #233751; --nav-ink: #97c2ff;
+      --green-ink: #58e2b4; --red-ink: #ff93a5; --green-soft: #173a2f; --win-bg: var(--card); --loss-bg: var(--card); }
+  }
+  * { box-sizing: border-box; }
+  html { width: 100%; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  /* 避免 iOS 在输入框获得焦点时自动放大页面。 */
+  @media (pointer: coarse) {
+    body .search, body .modal input { font-size: 16px; }
+  }
+  [hidden] { display: none !important; }   /* 否则 .subs / .chips 等设了 display 的元素会无视 hidden */
+  body {
+    width: 100%; margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 0 max(12px, env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  /* 导航跟随顶部账号栏，滚动时不挡住卡牌上的锁。 */
+  .top {
+    position: sticky; top: 0; z-index: 1100; background: var(--bg);
+    display: flex; align-items: center; gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top)) 0 12px;
+  }
+  .account { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 20px; }
+  .uid { font-weight: 600; display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
+  .uid small { color: var(--muted); font-weight: 400; margin-right: 6px; flex: none; }
+  .uid span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14em; }
+  .balances, .stat { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+  .stat { gap: 3px; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .stat img { width: 22px; height: 22px; }
+  @media (max-width: 620px) {
+    .uid { flex-basis: 100%; }
+    .top { gap: 8px; }
+    .stat { font-size: 14px; }
+  }
+  button {
+    font: inherit; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer;
+    background: var(--accent); color: #fff;
+  }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.orange { background: var(--orange); }
+  .exch {
+    display: inline-flex; align-items: center; gap: 4px; padding: 10px;
+    background: var(--nav-tint); color: var(--nav-ink); border-radius: 12px;
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
+  .exch img { width: 18px; height: 18px; }
+  @media (max-width: 380px) {
+    .exch { padding-inline: 7px; }
+    .exch .extra { display: none; }
+  }
+
+  /* 主导航：菜单打开时点外部只收起菜单。 */
+  .nav { position: relative; flex: none; }
+  .icon {
+    width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor;
+    stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .nav-toggle {
+    position: relative; z-index: 1; display: grid; place-items: center;
+    width: 46px; height: 46px; padding: 0; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 5px 13px rgba(42,108,226,.27);
+  }
+  .nav-toggle .icon { width: 24px; height: 24px; stroke-width: 2; }
+  .nav-toggle[aria-expanded="true"] .open-icon,
+  .nav-toggle[aria-expanded="false"] .close-icon { display: none; }
+  .nav-shade { position: fixed; inset: 0; touch-action: none; background: rgba(13,25,49,.20); }
+  .nav-list {
+    position: absolute; z-index: 1; top: calc(100% + 9px); right: 0;
+    width: min(204px, 85vw); max-height: calc(100vh - 100px - env(safe-area-inset-top));
+    max-height: calc(100dvh - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto; overscroll-behavior: contain; padding: 7px;
+    border: 1px solid var(--line); border-radius: 17px; background: var(--card);
+    box-shadow: 0 10px 32px rgba(16,32,56,.16); transform-origin: top right;
+  }
+  .nav-heading { margin: 5px 12px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .nav-list button {
+    width: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px;
+    padding: 10px 12px; text-align: left; background: transparent; color: var(--text); border-radius: 10px;
+  }
+  @media (hover: hover) { .nav-list button:hover { background: var(--bg); } }
+  .nav-list [aria-current="page"] { color: var(--nav-ink); background: var(--nav-tint); font-weight: 600; }
+  .nav-list [aria-current="page"]::after {
+    content: ""; margin-left: auto; margin-right: 3px; width: 5px; height: 10px;
+    border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px);
+  }
+  /* 只在两个菜单大类之间插入 hr。 */
+  .nav-list hr { border: 0; border-top: 1px solid var(--line); margin: 5px 10px; }
+  @keyframes nav-open { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
+  @media (prefers-reduced-motion: no-preference) {
+    .nav-list { animation: nav-open .15s ease-out; }
+    .switch .thumb { transition: transform .18s ease; }
+  }
+  .panel { background: var(--card); border-radius: 16px; padding: 14px; }
+  .panel-head, .panel-head h2, .bar { display: flex; align-items: center; gap: 8px; }
+  .panel-head {
+    justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--line);
+  }
+  .panel-head h2 { margin: 0; font-size: 18px; }
+  .panel-head .icon { color: var(--accent); width: 23px; height: 23px; }
+  .bar { flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; }
+  #count { margin-right: auto; font-weight: 600; }
+  .bar button { padding: 7px 9px; }
+  @media (max-width: 380px) {
+    .panel { padding: 11px; }
+    .panel-head h2 { font-size: 16px; gap: 5px; }
+    .bar { gap: 5px; }
+    .bar button { padding-inline: 6px; }
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .c {
+    position: relative; background: var(--card); border: 2px solid var(--gray); border-radius: 8px;
+    overflow: hidden; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .c.hi { border-color: var(--orange); }
+  .c .ph { aspect-ratio: 3 / 4; background: var(--line); }
+  .c.sq .ph { aspect-ratio: 1 / 1; }
+  .c .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .c .meta { padding: 5px 6px 6px; text-align: center; }
+  .c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c .s { font-size: 12px; color: var(--muted); }
+  .c.hi .s { color: var(--orange); font-weight: 600; }
+  .c.sys { cursor: default; }
+  .lock {
+    position: absolute; top: 4px; right: 4px; z-index: 2; width: 24px; height: 24px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer;
+    background: rgba(0,0,0,.45); color: #fff;
+  }
+  .lock .icon { width: 16px; height: 16px; stroke-width: 2.2; pointer-events: none; }
+  .lock.on { background: rgba(0,0,0,.65); }
+  .lock.sysl { color: #d5dae1; cursor: not-allowed; }
+  .c.ghost .ph img { filter: grayscale(1) opacity(.4); }
+  .c.ghost .n { color: var(--muted); }
+  .c.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .c.sel::after {
+    content: "✓"; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-size: 14px; line-height: 22px; text-align: center;
+  }
+  .empty, .hint { text-align: center; color: var(--muted); padding: 40px 0; }
+
+  /* 地偶：分类标签 */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+  .chip {
+    padding: 5px 12px; border-radius: 8px; font-size: 14px; line-height: 1.4;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line); cursor: pointer;
+  }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; outline: 2px solid var(--accent); outline-offset: 1px; font-weight: 600; }
+  .chip.all { cursor: default; background: transparent; color: var(--muted); }
+  .rg {
+    display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 8px 2px;
+    font-weight: 600; cursor: pointer; user-select: none; border-top: 1px solid var(--line);
+  }
+  .rg .arrow { color: var(--muted); width: 14px; display: inline-block; }
+  .rg small { color: var(--muted); font-weight: 400; }
+  .gpanel { flex: 0 0 100%; width: 100%; margin: 4px 0 10px; }
+  /* 背包成员排序：地区标题和该地区卡片网格都跨越外层网格整行 */
+#grid > .rg, #grid > .gpanel { grid-column: 1 / -1; min-width: 0; }
+  .gtitle { margin: 14px 2px 10px; font-weight: 600; }
+  .gtitle small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .search {
+    width: 100%; font: inherit; padding: 9px 14px; border-radius: 10px; outline: none;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  }
+  .search:focus { border-color: var(--accent); }
+
+  .dock {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; background: var(--card); border-top: 1px solid var(--line);
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); display: none;
+  }
+  .dock.on { display: block; }
+  .dock .in { max-width: 860px; margin: 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+  .dock .in button { white-space: nowrap; }
+  .dock .t { margin-right: auto; }
+  .dock .t b { color: var(--orange); font-size: 17px; }
+  @media (max-width: 440px) {
+    .dock { padding-inline: 10px; }
+    .dock .in { gap: 5px; flex-wrap: wrap; font-size: 14px; }
+    .dock .in button { padding: 9px clamp(7px, 5vw - 9px, 13px); }
+    .dock .t { white-space: nowrap; }
+  }
+  .toast {
+    position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
+    padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2000;
+  }
+  .toast.on { opacity: 1; }
+
+  /* 卡牌和群排名共用面板内的分段按钮。 */
+  .switch {
+    position: relative; display: flex; padding: 3px; border-radius: 12px;
+    background: var(--bg); width: clamp(128px, 38vw, 160px); touch-action: pan-y;
+  }
+  .switch .thumb {
+    position: absolute; inset: 3px auto 3px 3px; width: calc(50% - 3px);
+    border-radius: 9px; background: var(--accent); box-shadow: 0 2px 5px rgba(52,120,220,.18);
+  }
+  .switch.right .thumb { transform: translateX(100%); }
+  .switch button {
+    position: relative; flex: 1; min-height: 35px; padding: 0;
+    background: transparent; color: var(--muted); font-size: 14px; font-weight: 600;
+  }
+  .switch button[aria-pressed="true"] { color: #fff; }
+  .fatal {
+    margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px;
+    text-align: center; color: var(--text);
+  }
+  /* 群：带走偶像排名 */
+  .grow { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .gav { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--line); flex: none; }
+  .gr { flex: 1; min-width: 0; height: 36px; display: flex; flex-direction: column; justify-content: space-between; }
+  .gn { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gn.mine { color: var(--accent); }
+  .gline { display: flex; align-items: center; gap: 8px; height: 16px; }
+  .gbar { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .gfill { height: 100%; border-radius: 4px; background: var(--bar); }
+  .gcnt { font-size: 12px; min-width: 2em; text-align: right; color: var(--muted); }
+  .gd { font-size: 12px; line-height: 16px; color: var(--muted); }
+  .gav.up { object-position: center 15%; }          /* 历史 UP 池：成员照片裁成圆形，取偏上的脸部 */
+  .grow > .gcnt { min-width: 3em; }
+  .subs { display: flex; gap: 8px; margin: 0 0 10px; }
+  .subs .chip { padding: 3px 12px; font-size: 13px; }
+  .idol-sort { display: flex; gap: 8px; margin: 0 0 10px; }
+  .idol-sort .chip { padding: 3px 12px; font-size: 13px; }
+  /* 市场 */
+  .mtitle { margin: 6px 2px 8px; font-size: 15px; font-weight: 600; }
+  .mtitle:not(:first-child) { margin-top: 20px; }
+  .coin { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
+  .c .price { font-size: 13px; font-weight: 600; }
+  .c .who { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c .who.mine { color: var(--accent); }
+  .empty.small { padding: 14px 0; }
+
+  /* 价格输入框 */
+  .modal {
+    position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal .box { width: 100%; max-width: 340px; background: var(--card); border-radius: 12px; padding: 18px; }
+  .modal .mt { font-weight: 600; margin-bottom: 4px; }
+  .modal .mh { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .modal input {
+    width: 100%; font: inherit; padding: 9px 12px; border-radius: 8px; outline: none;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  }
+  .modal .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+  button.red { background: var(--red); }
+  /* 求购收到回应的横幅提醒 */
+  .banner { margin-bottom: 10px; padding: 10px 14px; border-radius: 10px; background: var(--card); border-left: 4px solid var(--orange); font-size: 14px; cursor: pointer; }
+  .modal .dual { display: flex; gap: 12px; }
+  .modal .dual .col { flex: 1; min-width: 0; }
+  .modal .dual .lab { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .modal .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  /* 猜情愫 */
+  #sense { max-width:620px; margin:auto; font-variant-numeric:tabular-nums; }
+  #senseSwitch { width:100%; }
+  #senseSwitch button { display:flex; align-items:center; justify-content:center; gap:6px; }
+  #senseSwitch small { font-size:11px; line-height:1.6; padding:0 5px; color:var(--nav-ink); background:var(--nav-tint); border-radius:6px; }
+  #senseSwitch small.ready { background:var(--green-soft); color:var(--green-ink); }
+  .sense-meter { text-align:center; padding:17px 4px 14px; }
+  .sense-meter label { font-size:13px; font-weight:600; color:var(--muted); }
+  .sense-point { display:flex; align-items:center; justify-content:center; gap:24px; margin:2px auto 6px; }
+  .sense-point output { font:bold 44px/1.25 Arial,sans-serif; letter-spacing:-1.5px; min-width:86px; color:var(--nav-ink); }
+  .sense-point button { font:22px/34px Arial,sans-serif; width:34px; padding:0; border-radius:50%; background:var(--bg); color:var(--text); }
+  .sense-scale { position:relative; height:40px; margin:0 13px; }
+  .sense-track { position:absolute; inset:15px 0; border-radius:10px; background:linear-gradient(90deg,var(--red) var(--cut),var(--green) var(--cut)); }
+  #senseRange { position:absolute; appearance:none; -webkit-appearance:none; inset:0 auto auto -13px; width:calc(100% + 26px); height:40px; margin:0; background:transparent; cursor:pointer; touch-action:pan-y; }
+  #senseRange::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:26px; border:5px solid white; border-radius:50%; background:var(--accent); box-shadow:0 1px 7px #12387661; }
+  #senseRange::-moz-range-thumb { width:16px; height:16px; border:5px solid white; border-radius:50%; background:var(--accent); box-shadow:0 1px 7px #12387661; }
+  #senseRange:disabled { opacity:1; cursor:default; }
+  .sense-ticks { margin:0 7px; display:flex; justify-content:space-between; color:var(--muted); font:12px/1.3 Arial,sans-serif; }
+  .sense-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); text-align:center; padding:12px 0; border-radius:12px; background:var(--bg); font-size:12px; color:var(--muted); }
+  .sense-stats div + div { border-left:1px solid var(--line); }
+  .sense-stats b { display:block; font:700 clamp(16px,4.5vw,19px)/1.3 Arial,sans-serif; color:var(--text); margin-top:3px; }
+  #sensePrize { color:var(--nav-ink); }
+  #senseChipRow { margin:16px 0 12px; }
+  #senseAction { width:100%; min-height:49px; font-size:16px; font-weight:700; border-radius:var(--r-btn); }
+  #senseAction.cashout { background:var(--green); }
+  #senseAction.ended { background:var(--red); }
+  #senseAction.wait { background:var(--nav-tint); color:var(--nav-ink); opacity:1; }
+  #senseNote { text-align:center; line-height:1.6; font-size:12px; color:var(--muted); margin:9px 0 14px; }
+  .sense-log { border-top:1px solid var(--line); padding:14px 0 4px; --mini:clamp(48px,calc(20vw - 22px),60px); }
+  .sense-log h3 { font-size:15px; margin:0 0 12px; }
+  .sense-log h3 small { float:right; font-size:12px; font-weight:400; color:var(--muted); }
+  #senseHistory { display:grid; grid-template-columns:repeat(auto-fill,var(--mini)); gap:14px 8px; justify-content:space-between; }
+  #senseHistory .mini { margin:0; }
+  .sense-target { display:block; text-align:center; font-size:13px; font-weight:bold; line-height:20px; background:var(--nav-tint); color:var(--nav-ink); margin-bottom:4px; }
+  #senseHistory .tiny { overflow:hidden; border-radius:6px; box-shadow:0 1px 4px #1a325c38; background:var(--bg); }
+  #senseHistory img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; display:block; }
+  .sense-value { position:absolute; top:0; left:0; font:700 12px/18px Arial,sans-serif; color:#16213a; padding:0 3px; background:white; border-radius:0 0 5px 0; }
+  .sense-kind { position:absolute; bottom:0; right:0; background:#14223dc9; color:white; font-size:10px; padding:0 4px; border-radius:4px 0 0; }
+  #senseHistory .factor { margin-top:4px; font-size:clamp(11px,3vw,12px); letter-spacing:-.2px; }
+  #senseMore { width:100%; background:var(--bg); color:var(--nav-ink); margin-top:14px; }
+  #senseEmpty { color:var(--muted); font-size:13px; margin:16px auto; text-align:center; }
+  @media (prefers-reduced-motion:no-preference) {
+    #senseRefresh:disabled svg { animation:sense-spin 1s linear infinite; }
+    @keyframes sense-spin { to { transform:rotate(360deg); } }
+  }
+  #senseHistory .sense-missing { display:flex; align-items:center; justify-content:center; height:100%; padding:15px 2px 12px; overflow:hidden; text-align:center; overflow-wrap:anywhere; font-size:11px; line-height:1.25; }
+  #senseNote { overflow-wrap:anywhere; }
+  /* Hi-Lo 只占用固定的面板高度，翻牌、提示与本局牌列均在预留区域更新。 */
+  body.playing { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .panel.playing {
+    height: clamp(458px, calc(100vh - 96px), 716px);
+    height: clamp(458px, calc(100svh - 96px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 716px);
+    display: flex; flex-direction: column; position: relative;
+  }
+  .playing > .panel-head { flex-wrap:nowrap; margin: 0 0 10px; padding: 0; border: 0; height: 34px; flex: none; }
+  .hilo {
+    flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr);
+    grid-template-rows:38px minmax(0,1fr) 124px 64px 49px;
+    gap:10px; font-variant-numeric:tabular-nums; user-select:none; -webkit-user-select:none;
+  }
+  .felt { position:relative; isolation:isolate; display:grid; grid-template-rows:42px minmax(0,1fr) 32px; }
+  .deal { min-height: 0; display: flex; align-items: center; justify-content: center; gap: clamp(22px,7vw,48px); position: relative; }
+  .slot { height:100%; max-height:min(194px, 45vw); width:40%; max-width:144px; display:flex; flex-direction:column; align-items:center; }
+  .between { position: absolute; top: calc(50% - 8px); width: 17px; height: 17px; color: #bfd3f6; }
+  .card-space { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 0; flex: 1; perspective: 950px; }
+  .poker {
+    position: relative; aspect-ratio: 5/7; height: 100%; max-width: 100%;
+    max-height: min(194px, 45vw); transform-style: preserve-3d; -webkit-transform-style: preserve-3d;
+  }
+  .poker-side {
+    position: absolute; inset: 0; border-radius: 9px; overflow: hidden; background: #fff;
+    backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    box-shadow: 0 5px 12px #172c5424, 0 1px 3px #081d3c44;
+  }
+  .poker-front { color: #152446; border: 4px solid white; background: #fff9ed; }
+  .poker-front.red, .past.red { color: #d93b53; }
+  .poker-front img { width: 100%; height: 100%; display: block; position: absolute; inset: 0; object-fit: cover; object-position: 50% 20%; }
+  .corner {
+    position: absolute; top: 0; left: 0; padding: 3px 3px 5px; min-width: 23px;
+    border-radius: 0 0 7px 0; background: #fff; text-align: center; font: 700 clamp(17px,4.6vw,23px)/1 Georgia,serif;
+  }
+  .corner b { display: block; font-size: .95em; }
+  .corner.end { top: auto; left: auto; right: 0; bottom: 0; transform: rotate(180deg); }
+  .poker-back {
+    transform: rotateY(180deg); border: 4px solid #fffcf5; display: grid; place-items: center;
+    background-color: #243e84;
+    background-image: repeating-linear-gradient(45deg,#c4d5fa2e 0 1px,transparent 1px 7px),
+                      repeating-linear-gradient(-45deg,#c4d5fa2e 0 1px,transparent 1px 7px),
+                      linear-gradient(155deg,#476bc0,#223776 55%,#3657a1);
+  }
+  .poker-back svg { width: 100%; height: 100%; position: absolute; inset: 0; }
+  #hole { transform: rotateY(-180deg); }
+  #hole.open { transform: rotateY(0); }
+  .verdict {
+    display: flex; align-items: center; justify-content: center; gap: 7px; line-height: 1.25;
+    font-size:13px; color:var(--muted); text-align:center;
+  }
+  .verdict.win { color:var(--green-ink); }
+  .verdict.lose { color:var(--red-ink); }
+  #gameRetry { padding:4px 10px; font-size:12px; }
+  .game-tools, .scoreboard, .chip-row, .trail, .take, .round-line, .prefs, .prefs label, .game-tools button { display:flex; align-items:center; }
+  .game-tools { gap:3px; }
+  .game-tools button { gap:4px; color:var(--nav-ink); font-size:13px; padding:7px; background:none; }
+  .game-tools .icon { width:16px; height:16px; color:inherit; }
+  .prefs { gap:20px; justify-content:center; font-size:13px; color:var(--text); background:var(--bg); border-radius:12px; }
+  .prefs label { gap:7px; cursor:pointer; height:100%; }
+  .prefs input { appearance:none; -webkit-appearance:none; width:31px; height:18px; background:var(--gray); border-radius:15px; margin:0; padding:2px; cursor:pointer; }
+  .prefs input::before { content:""; display:block; width:14px; height:14px; border-radius:50%; background:white; box-shadow:0 1px 3px #13285033; transition:transform .15s; }
+  .prefs input:disabled { opacity:.55; cursor:not-allowed; }
+  .prefs input:checked { background:var(--accent); }
+  .prefs input:checked::before { transform:translateX(13px); }
+  .scoreboard { display:grid; grid-template-columns:1fr auto 1fr; gap:5px; padding:0 4px; position:relative; }
+  #combo, #swapCard { font-size:13px; font-weight:600; white-space:nowrap; }
+  #swapCard { justify-self:end; color:var(--nav-ink); background:var(--nav-tint); border-radius:20px; padding:5px 10px; }
+  #combo { display:flex; align-items:center; gap:4px; }
+  #combo svg { width:16px; height:19px; }
+  #multiple { color:var(--nav-ink); letter-spacing:-.6px; font:800 clamp(22px,6vw,27px)/1 system-ui; }
+  .trail { gap:9px; min-width:0; border-block:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .trail > b { flex:none; }
+  .mini-row { display:flex; gap:8px; min-width:0; flex:1; overflow-x:auto; padding:5px 2px; overscroll-behavior-x:contain; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
+  .mini { width:var(--mini,60px); flex:none; }
+  .mini .tiny { position:relative; width:100%; aspect-ratio:5/7; }
+  .mini .poker-side { border:2px solid #fff; border-radius:5px; box-shadow:0 1px 4px #1a325c45; }
+  .mini .corner { min-width:13px; padding:1px 1px 2px; font-size:11px; border-radius:0 0 4px 0; }
+  .mini .factor { display:block; margin-top:5px; border-radius:0; text-align:center; font:700 12px/20px Arial,sans-serif; background:var(--green); color:#fff; }
+  .mini .factor.loss { background:var(--red); }
+  .mini .factor.neutral { background:var(--line); color:var(--text); font-weight:500; }
+  .guesses { display:flex; gap:8px; }
+  .guess {
+    flex:1; min-width:0; padding:4px 1px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    border-radius:var(--r-btn); gap:4px; line-height:1.2; font-size:13px; color:white; background:linear-gradient(150deg,#089e83,#087762);
+    box-shadow:inset 0 1px 0 #ffffff40,0 2px 0 #055549;
+  }
+  #guessSame { background:linear-gradient(150deg,#687699,#43547a); box-shadow:0 2px #364465; }
+  #guessLow { background:linear-gradient(155deg,#8465eb,#5c43c8); box-shadow:0 2px #4935a1; }
+  .guess strong { font-weight:700; font-size:16px; }
+  .guess small { font:12px/1.2 Arial,sans-serif; white-space:nowrap; }
+  .guess.chosen:disabled { opacity:1; outline:2px solid #f2bf60; outline-offset:2px; }
+  .guess:not(:disabled):active, .take:not(:disabled):active { transform:translateY(2px); }
+  .poker-front .photo-retry { position:absolute; inset:0; z-index:1; background:var(--nav-tint); color:var(--nav-ink); font-size:12px; padding:0; }
+  .chip-row { gap:9px; font-size:14px; font-weight:600; }
+  .chip-row img { width:20px; height:20px; vertical-align:-4px; }
+  .bets { flex:1; display:flex; gap:6px; }
+  .bets button { flex:1; min-width:0; padding:8px 0; font-size:16px; font-weight:700; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:var(--r-btn); }
+  .bets button[aria-pressed="true"] { border-color:var(--accent); background:var(--nav-tint); color:var(--nav-ink); }
+  .bottom { display:grid; min-height:0; }
+  .take { width:100%; justify-content:center; gap:14px; border-radius:var(--r-btn); color:#492800; font-weight:700; background:linear-gradient(107deg,#f5b950,#ffdf80 45%,#ffd064 81%,#ffbd4a); box-shadow:inset 0 1px 0 #fff2ba,0 3px 0 #ce8625; font-size:16px; padding:4px 6px; }
+  .round-line { justify-content:space-between; font-size:13px; padding:4px 0; font-variant-numeric:tabular-nums; }
+  .round-line small { color:var(--muted); font-size:12px; }
+  .round-line b { color:var(--green-ink); }
+  .round-line b.loss { color:var(--red-ink); }
+  .past-game { padding:8px 0; border-top:1px solid var(--line); }
+  .round-result { position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center;
+    background:radial-gradient(ellipse at center,var(--win-bg),var(--card) 83%); color:var(--green-ink); }
+  .round-result.lost { background:radial-gradient(ellipse at center,var(--loss-bg),var(--card) 83%); color:var(--red-ink); }
+  .round-result strong { font-size:clamp(29px,9vw,44px); font-weight:850; line-height:1.45; }
+  .round-result span { font-size:15px; font-weight:bold; }
+  .round-result small { font-size:13px; color:var(--text); }
+  #newRound { background:var(--accent); min-height:49px; font-size:16px; font-weight:700; border-radius:var(--r-btn); }
+  #burst { position:absolute; inset:0; z-index:5; pointer-events:none; overflow:hidden; }
+  .spark { position:absolute; top:50%; left:50%; width:6px; height:9px; border-radius:2px; background:var(--spark); animation:scatter .85s cubic-bezier(.16,.7,.36,1) forwards; }
+  .flying-coin { position:fixed; width:22px; height:22px; pointer-events:none; z-index:1500; animation:fly .68s ease-in both; }
+  .modal .game-rules { padding:14px 16px; font-size:14px; line-height:1.55; max-height:86vh; overflow-y:auto; overscroll-behavior:contain; border-radius:18px; }
+  .modal .game-rules.history { max-width:540px; --mini:clamp(48px,calc(20vw - 22px),60px); }
+  .sheet-head { position:sticky; top:-14px; margin:-14px -2px 4px; padding:12px 0 6px; display:flex; align-items:center; justify-content:space-between; background:var(--card); z-index:2; }
+  .game-rules h3 { margin:0; }
+  #closeRules { font-size:21px; line-height:30px; background:var(--bg); color:var(--text); width:30px; height:30px; border-radius:50%; padding:0; }
+  #infoOptions { margin:0; padding:0 0 0 22px; font-size:13px; }
+  #infoOptions li { margin:9px 0; }
+  #infoOptions li::marker { font-weight:700; color:var(--nav-ink); }
+  #moreGames { width:100%; margin-top:5px; background:var(--nav-tint); color:var(--nav-ink); }
+  #pickOptions { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
+  #pickOptions button { background:var(--bg); color:var(--text); font:bold 16px Georgia,serif; padding:9px 0; }
+  #pickOptions .red-suit { color:var(--red); }
+  #gameRetry { white-space:nowrap; background:var(--nav-tint); color:var(--nav-ink); }
+  .guess:disabled { opacity:.52; }
+  @media (max-height: 700px) {
+    .hilo { gap:6px; grid-template-rows:32px minmax(0,1fr) 106px 56px 42px; --mini:49px; }
+    .felt { grid-template-rows:32px minmax(0,1fr) 26px; }
+    .corner { font-size:15px; min-width:18px; padding:2px; }
+    .verdict { font-size:12px; }
+    .playing > .panel-head { height:30px; margin-bottom:6px; }
+    #swapCard { font-size:12px; padding:4px 7px; }
+  }
+  @media (max-width: 355px) {
+    .game-tools button { padding:6px 5px; }
+    .game-tools .icon { width:14px; height:14px; }
+    .guess strong { font-size:14px; }
+    .guess small { font-size:10.5px; letter-spacing:-.2px; }
+    .chip-row { gap:5px; font-size:13px; }
+    .prefs { gap:12px; }
+    #combo, #swapCard { font-size:11px; }
+    .trail { gap:5px; }
+    .mini-row { gap:6px; }
+    .modal .game-rules { padding-inline:12px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #hole.open { animation: reveal .65s cubic-bezier(.18,.64,.32,1) both; }
+    #hole.open .poker-front::after {
+      content:""; position:absolute; inset:0; background:linear-gradient(115deg,transparent 28%,#ffffff9e,transparent 68%);
+      animation:glint .48s .22s both;
+    }
+    .verdict.win, .bump { animation:paid .44s ease-out; }
+    .felt.paid { animation:table-glow .86s ease-out; }
+    .felt.miss .deal { animation:miss .38s ease-out; }
+    .round-result { animation:veil .32s both; }
+    .round-result strong { animation:paid .44s ease-out; }
+    .dealing .deal .poker { animation:deal-in .28s ease-out; }
+    .dealing #hole { animation-name:deal-back; }
+  }
+  @keyframes veil { from { opacity:0; } }
+  @keyframes fly { 0% { opacity:0; transform:scale(.5); } 30% { opacity:1; transform:translate(var(--arc),-35px) scale(1.2); } 100% { transform:translate(var(--dx),var(--dy)) scale(.6); } }
+  @keyframes scatter { 0% { opacity:0; transform:scale(.5); } 12% { opacity:1; } 100% { transform:translate(var(--dx), var(--dy)) rotate(385deg); opacity:0; } }
+  @keyframes miss { 20%,60% { transform:translateX(-4px); } 40%,80% { transform:translateX(4px); } }
+
+  @keyframes reveal {
+    0% { transform: rotateY(-180deg); }
+    48% { transform: translate3d(0,-7px,35px) rotateY(-86deg) rotateZ(3deg); }
+    84% { transform: translateZ(9px) rotateY(6deg); }
+    100% { transform: none; }
+  }
+  @keyframes glint { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
+  @keyframes table-glow { 30% { filter:drop-shadow(0 0 12px #47cda67a); } }
+  @keyframes paid { 0% { transform: scale(.87); } 55% { transform: scale(1.1); } }
+  @keyframes deal-in { from { transform: translateX(40%) rotate(6deg); opacity: .25; } }
+  @keyframes deal-back { from { transform: translate(18%,-4%) rotate(4deg) rotateY(-180deg); opacity: .2; } }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <g id="iconCards"><rect x="7" y="3" width="13" height="17" rx="2"/><path d="M4 6 2.5 18a2 2 0 0 0 1.8 2.2L12 22M13.5 7.5l3 4-3 4-3-4z"/></g>
+      <g id="iconSense"><path d="M12 21C9 18.7 2 13.6 2 8a5.4 5.4 0 0 1 10-2.6A5.4 5.4 0 0 1 22 8c0 5.6-7 10.7-10 13Z"/><path d="M5.6 11.5H9L11 8l2.3 6.2 1.8-3.4H18"/></g>
+      <g id="iconHiLo"><path d="M8.5 18.5 6 19.2a2 2 0 0 1-2.4-1.5L1.4 6.8a2 2 0 0 1 1.5-2.4l7.3-1.6A2 2 0 0 1 12.6 4l.4 1.4"/><g transform="rotate(10 15 13)"><rect x="8.8" y="5.3" width="12.6" height="16.5" rx="2"/><path fill="currentColor" stroke="none" d="m15.1 8.5 3.7 5-3.7 5-3.7-5z"/></g></g>
+      <g id="iconMarket"><path d="M4 11v9h16v-9M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 8ZM9 20v-6h6v6"/></g>
+      <g id="iconGroup"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v1a6 6 0 0 0 5 6m11-7h4v1a6 6 0 0 1-5 6M12 14v5m-5 2h10m-8 0 1-2h4l1 2"/></g>
+      <g id="lockBody"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M12 14.5v2"/></g>
+      <g id="iconLocked"><use href="#lockBody"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3"/></g>
+      <g id="iconUnlocked"><use href="#lockBody" x="-1.5"/><path d="M13.5 10V6.5a4 4 0 0 1 8 0V8"/></g>
+    </defs>
+  </svg>
+  <template id="lockTemplate">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use/></svg>
+  </template>
+  <header class="top">
+    <div class="account">
+      <div class="uid"><small>账号</small><span id="uid">-</span></div>
+      <div class="balances">
+        <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
+        <div class="stat" title="抽奖次数"><img src="../static/fate.webp" alt="抽奖次数"><span id="entries">-</span></div>
+      </div>
+    </div>
+    <button id="exch" class="exch" title="兑换 1 次抽奖" disabled>
+      <span>兑换 1 次<span class="extra">抽奖</span></span><img src="../static/primogem.webp" alt="金币"><span id="cost">20</span>
+    </button>
+    <nav class="nav" id="nav" aria-label="页面切换">
+      <div class="nav-shade" id="navShade" hidden></div>
+      <button class="nav-toggle" id="navToggle" aria-label="切换页面" aria-expanded="false" aria-controls="navList">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path class="open-icon" d="M4 6h16M4 12h16M4 18h11"/>
+          <path class="close-icon" d="m6 6 12 12M18 6 6 18"/>
+        </svg>
+      </button>
+      <div class="nav-list" id="navList" hidden>
+        <div role="group" aria-labelledby="navCards">
+          <div class="nav-heading" id="navCards">卡牌</div>
+          <button data-page="48"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconCards"/></svg>48</button>
+          <button data-page="idol"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconCards"/></svg>地偶</button>
+          <button data-page="market"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconMarket"/></svg>市场</button>
+          <button data-page="group"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconGroup"/></svg>群排名</button>
+        </div>
+        <hr id="gameDivider" hidden>
+        <div id="gameMenu" role="group" aria-labelledby="navGames" hidden>
+          <div class="nav-heading" id="navGames">游戏</div>
+          <button data-page="sense"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconSense"/></svg>猜情愫</button>
+          <button data-page="hilo"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconHiLo"/></svg>Hi-Lo</button>
+        </div>
+      </div>
+    </nav>
+  </header>
+  <div id="banners"></div>
+
+  <div class="panel" id="panel">
+    <div class="panel-head">
+      <h2 id="pageTitle" aria-live="polite"></h2>
+      <div class="game-tools" id="senseTools" hidden>
+        <button id="senseRefresh"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M4 9a8.4 8.4 0 0 1 16 1M20 15a8.4 8.4 0 0 1-16-1"/></svg>刷新</button>
+        <button id="senseHelp" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.85c-1 .4-1 1-1 2M12 17h.01"/></svg>玩法</button>
+      </div>
+      <div class="game-tools" id="gameTools" hidden>
+        <button id="pick" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="m9 12 2 2 4-4"/></svg>自选首牌</button>
+        <button id="showHistory"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.4 10A9 9 0 1 1 5 18M12 7v5l3 2"/></svg>历史</button>
+        <button id="showRules">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.85c-1 .4-1 1-1 2M12 17h.01"/></svg>玩法
+        </button>
+      </div>
+      <div class="switch" id="mode" role="group" aria-label="卡牌视图">
+        <span class="thumb"></span>
+        <button id="mBag">背包</button>
+        <button id="mBook">图鉴</button>
+      </div>
+      <div class="switch" id="groupSub" role="group" aria-label="群排名类别" hidden>
+        <span class="thumb"></span>
+        <button id="grpSub48">48</button>
+        <button id="grpSubIdol">地偶</button>
+      </div>
+    </div>
+    <section id="sense" hidden aria-label="猜情愫">
+      <div class="switch" id="senseSwitch" role="group" aria-label="竞猜卡池">
+        <span class="thumb"></span>
+        <button data-kind="48">48<small hidden></small></button>
+        <button data-kind="idol">地偶<small hidden></small></button>
+      </div>
+      <div class="sense-meter">
+        <label for="senseRange">下一张卡的情愫</label>
+        <div class="sense-point">
+          <button id="senseMinus" aria-label="门槛减一">−</button>
+          <output id="senseTarget" for="senseRange">&gt;50</output>
+          <button id="sensePlus" aria-label="门槛加一">+</button>
+        </div>
+        <div class="sense-scale">
+          <div class="sense-track" id="senseTrack"></div>
+          <input type="range" id="senseRange" min="1" max="99" value="50" step="1" disabled>
+        </div>
+        <div class="sense-ticks" aria-hidden="true"><span>1</span><span>25</span><span>50</span><span>75</span><span>99</span></div>
+      </div>
+      <div class="sense-stats">
+        <div>预计命中率<b id="senseChance">—</b></div>
+        <div>倍率<b id="senseMulti">—</b></div>
+        <div>猜中返还<b id="sensePrize">—</b></div>
+      </div>
+      <div class="chip-row" id="senseChipRow">
+        <span><img src="../static/primogem.webp" alt="金币"> 下注</span>
+        <div class="bets" id="senseBets" role="group" aria-label="选择下注本金"></div>
+      </div>
+      <button id="senseAction" disabled>同步中…</button>
+      <p id="senseNote" role="status"></p>
+      <div class="sense-log">
+        <h3>竞猜记录</h3>
+        <div id="senseHistory"></div>
+        <p id="senseEmpty" hidden>暂无竞猜记录</p>
+        <button id="senseMore" hidden>查看更多</button>
+      </div>
+    </section>
+    <section id="hilo" class="hilo" hidden aria-label="Hi-Lo 牌桌">
+      <div class="prefs">
+        <label>经典双选<input type="checkbox" role="switch" id="classic" autocomplete="off" disabled></label>
+        <label>保留首牌<input type="checkbox" role="switch" id="keepCard"></label>
+      </div>
+      <div class="felt" id="felt">
+        <div class="scoreboard">
+          <span id="combo"><svg viewBox="0 0 24 26" aria-hidden="true"><path fill="#ff824d" d="M6 24C-1 20 2 11 6 8c-1 5 2 4 3 2 2-3 2-7 1-10 6 3 9 8 8 12 2 0 3-2 3-3 6 14-7 20-15 15Z"/><path fill="#ffe18a" d="M12 25c-6 0-6-7-2-10-1 4 2 3 3-3 6 7 4 13-1 13Z"/></svg><span id="winCount">0 连中</span></span>
+          <b id="multiple">1.00×</b>
+          <button id="swapCard" disabled>↻ 换牌</button>
+        </div>
+        <div id="burst" aria-hidden="true"></div>
+        <div class="round-result" id="finish" role="status" hidden>
+          <span id="finishTitle"></span><strong id="finishAmount"></strong>
+          <small id="finishDetail"></small>
+        </div>
+
+        <div class="deal">
+          <div class="slot">
+            <div class="card-space"><div class="poker" id="shown"></div></div>
+          </div>
+          <svg class="icon between" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 6 6-6 6m8-12 6 6-6 6"/></svg>
+          <div class="slot">
+            <div class="card-space">
+              <div class="poker" id="hole">
+                <div class="poker-side poker-back" aria-hidden="true">
+                  <svg viewBox="0 0 120 168" fill="none" stroke="#f6d799" stroke-width="1.15">
+                    <rect x="5" y="5" width="110" height="158" rx="5"/>
+                    <path d="M19 9h82q0 10 10 10v130q-10 0-10 10H19q0-10-10-10V19q10 0 10-10Z"/>
+                    <path d="m60 18 43 66-43 66L17 84Z M60 38l36 46-36 46-36-46Z"/>
+                    <path fill="#1c326a" d="m60 44 35 40-35 40-35-40Z"/>
+                    <path d="m60 51 29 33-29 33-29-33Z"/>
+                    <path fill="#ffdfa3" d="m60 60 2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm0 32 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
+                    <text x="60" y="91" text-anchor="middle" font-family="Georgia,serif" font-size="22" font-weight="bold" fill="#ffe5af" stroke="none">48</text>
+                    <path fill="#f6d799" d="m23 19 4 6-4 6-4-6Zm74 0 4 6-4 6-4-6ZM23 137l4 6-4 6-4-6Zm74 0 4 6-4 6-4-6Z"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="verdict" id="gameStatus" role="status">
+          <span id="gameMsg">正在发牌…</span><button id="gameRetry" hidden>重新同步</button>
+        </div>
+      </div>
+      <div class="trail"><b>本局</b><div id="pathCards" class="mini-row" tabindex="0" aria-label="本局牌列"></div></div>
+      <div class="guesses" id="guesses">
+        <button class="guess" id="guessHigh" disabled><strong>高</strong><small></small></button>
+        <button class="guess" id="guessSame" disabled><strong>同</strong><small></small></button>
+        <button class="guess" id="guessLow" disabled><strong>低</strong><small></small></button>
+      </div>
+      <div class="bottom">
+        <div class="chip-row" id="chipRow">
+          <span><img src="../static/primogem.webp" alt="金币"> 下注</span>
+          <div class="bets" id="gameBets" role="group" aria-label="选择下注本金"></div>
+        </div>
+        <button class="take" id="take" hidden><span id="takeValue"></span></button>
+        <button id="newRound" hidden>下一局</button>
+      </div>
+    </section>
+    <!-- 背包：我拥有的卡牌 -->
+    <section id="bag">
+      <div class="bar">
+        <span id="count"></span>
+        <button id="selLow" class="ghost" disabled>一键选中未带走</button>
+        <button id="clear" class="ghost" disabled>取消选择</button>
+      </div>
+      <div id="idolSort" class="idol-sort" hidden>
+        <button id="sortSense" class="chip on">情愫模式</button>
+        <button id="sortMember" class="chip">成员模式</button>
+      </div>
+      <div id="grid" class="grid"></div>
+      <div id="empty" class="empty" hidden>还没有卡牌，去群里抽几个老婆吧~</div>
+    </section>
+
+    <!-- 市场：只展示当前群已上架的出售和求购，上架 / 求购在背包和图鉴里操作 -->
+    <section id="market" hidden>
+      <div class="mtitle">出售</div>
+      <div id="sells" class="grid"></div>
+      <div id="sellsEmpty" class="empty small" hidden>暂无出售</div>
+      <div class="mtitle">求购</div>
+      <div id="reqs" class="grid"></div>
+      <div id="reqsEmpty" class="empty small" hidden>暂无求购</div>
+    </section>
+
+    <!-- 群：本群所有账号的「带走偶像」数量排名（未兑换且情愫 ≥ 阈值的记录数） -->
+    <section id="group" hidden>
+      <div class="mtitle">带走老婆排名</div>
+      <div id="grpList"></div>
+    </section>
+
+    <!-- 图鉴：全部成员，未抽到的灰色 -->
+    <section id="cat" hidden>
+      <div id="sub" class="subs" hidden>
+        <button class="chip" id="subPeriod">按期数</button>
+        <button class="chip" id="subTeam">按团</button>
+      </div>
+      <input id="q" class="search" type="search" placeholder="搜索名字 / 团名" autocomplete="off">
+      <div id="gtitle" class="gtitle"></div>
+      <div id="igrid" class="grid"></div>
+      <div id="cats"></div>
+    </section>
+  </div>
+</div>
+
+<div class="wrap"><div id="fatal" class="fatal" hidden></div></div>
+
+<div id="dock" class="dock">
+  <div class="in">
+    <div class="t" id="dockT">回收价：<b id="gain">0.0</b>金币</div>
+    <button id="redeem" class="orange">回收</button>
+    <button id="sell">上架</button>
+    <button id="reqBtn">求购</button>
+    <button id="detailBtn" class="ghost">详情</button>
+  </div>
+</div>
+<div id="modal" class="modal" hidden>
+  <div class="box">
+    <div class="mt" id="mTitle"></div>
+    <div class="mh" id="mHint"></div>
+    <input id="mInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 12.5">
+    <div class="dual" id="mDual" hidden>
+      <div class="col"><div class="lab">出售价格</div><input id="mLeft" type="text" inputmode="decimal" autocomplete="off"></div>
+      <div class="col"><div class="lab">您将会获得</div><input id="mRight" type="text" inputmode="decimal" autocomplete="off"></div>
+    </div>
+    <div class="note" id="mNote" hidden></div>
+    <div class="row" id="mRowStd"><button class="ghost" id="mCancel">取消</button><button id="mOk">确定</button></div>
+    <div class="row" id="mRowEdit" hidden><button class="red" id="mTakedown">下架</button><button id="mReprice">修改价格</button></div>
+  </div>
+</div>
+<div id="gameRules" class="modal" hidden>
+  <div class="box game-rules" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <div class="sheet-head">
+      <h3 id="rulesTitle">Hi-Lo 玩法</h3>
+      <button id="closeRules" aria-label="关闭">×</button>
+    </div>
+    <div id="pickOptions" hidden></div>
+    <ol id="infoOptions" hidden></ol>
+    <div id="historyOptions" hidden>
+      <div id="recent"></div>
+      <button id="moreGames" hidden>查看更多</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  var token = location.pathname.split('/').filter(Boolean).pop();
+  var DEFAULT_AVATAR = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#d9dce3"/>' +
+    '<circle cx="150" cy="150" r="58" fill="#aeb4c1"/><path d="M40 400c0-82 49-132 110-132s110 50 110 132z" fill="#aeb4c1"/></svg>');
+  var $ = function (id) { return document.getElementById(id); };
+
+  var navItems = $('navList').querySelectorAll('button[data-page]');
+  var page = '48';                                  // 当前页：'48' | 'idol' | 'market' | 'group' | 'sense' | 'hilo'
+  var mode = 'bag';                                 // 背包 / 图鉴：全局一个，切换 48 / 地偶页签时不变（bag 背包 / book 图鉴）
+  var idolBagSort = 'sense';                        // 地偶背包：sense 情愫排序 / member 成员排序
+  var sub48 = 'period';                             // 48 图鉴的分类方式：'period' 按期数 / 'team' 按团
+  var state = null;                                 // /state：顶部金币等 + 48 背包
+  var books = { '48': null, 'idol': null };         // 图鉴数据（/star48、/idol），用到时才加载
+  var recs = { '48': {}, 'idol': {} };              // 记录id -> 卡牌对象（情愫 / 锁定状态）
+  var ui = {                                        // 图鉴里展开的城市 / 团
+    '48': { openKey: null, openRegions: new Set() },
+    'idol': { openKey: null, openRegions: new Set() }
+  };
+  var idolIdx = {};                                 // 地偶 成员id -> 成员（地偶背包显示名字/头像用）
+  var groupGrid = null;                             // 当前展开团的卡片容器（就地展开在该团标签之后）
+  var cardMeta = {};                                // 'kind:记录id' -> {wid, name}：已有卡牌对应的成员，用于单选时求购
+  var ghostSel = null;                              // 图鉴里选中的一张未收集的卡 {kind, wid, name}，只能选一张，用于求购
+  var groupData = null;                             // 群排名数据（用到时才加载）
+  var groupKind = '48';                             // 群排名当前显示：'48' | 'idol'
+  var market = null;                                // 市场数据（用到时才加载）
+  var query = '';                                   // 图鉴搜索词（非空时显示所有匹配的卡牌，隐藏分类标签）
+  var SEARCH_LIMIT = 200;
+  var selected = new Set();                         // 当前页已选中的记录id（切换页 / 模式时清空）
+  var busy = false, toastTimer = null;
+
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2200);
+  }
+  function call(path, body, signal) {
+    var opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    if (signal) opt.signal = signal;
+    return fetch('../api/' + token + '/' + path, opt).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.invalid) showFatal(d.error);          // 链接失效（例如机器人重启后）：显示提示卡片
+      return d;
+    });
+  }
+  function showFatal(msg) {
+    $('app').hidden = true;
+    $('dock').hidden = true;
+    var f = $('fatal'); f.hidden = false;
+    f.textContent = (msg || '加载失败') + '，请重新私聊机器人获取兑换链接';
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function threshold() { return state ? state.threshold : 80; }
+  function square() { return page === 'idol'; }       // 地偶 1:1，48 3:4
+  function memberImg(m) { return page === 'idol' ? m.img : '../img/' + encodeURIComponent(m.id); }
+  function gainOf() {
+    var m = recs[page], total = 0;
+    selected.forEach(function (id) { total += (m[id] ? m[id].sense : 0); });
+    return (total / 10).toFixed(1);
+  }
+  // 求购目标：单张选中的已有卡牌，取它对应的成员；选中多张则没有
+  function syncRequestTarget() {
+    if (selected.size !== 1) { ghostSel = null; return; }
+    var m = cardMeta[page + ':' + Array.from(selected)[0]];
+    ghostSel = m ? { kind: page, wid: m.wid, name: m.name } : null;
+  }
+  function toggle(id) {
+    if (selected.has(id)) selected.delete(id); else selected.add(id);   // 同时会取代原来选中的未收集卡牌
+    syncRequestTarget();
+    renderBody(); renderDock();
+  }
+  function toggleGhost(opt) {
+    if (selected.size > 0) return;                    // 已选中已有卡牌时，未收集的卡不能选
+    if (ghostSel && ghostSel.kind === opt.kind && ghostSel.wid === opt.wid) ghostSel = null;
+    else ghostSel = { kind: opt.kind, wid: opt.wid, name: opt.name };   // 只能选一张
+    renderBody(); renderDock();
+  }
+
+  /* ---------- 数据索引 ---------- */
+  function reindex(kind) {
+    var m = {};
+    if (kind === '48' && state) state.cards.forEach(function (c) { m[c.id] = c; });
+    var b = books[kind];
+    if (b && b.cards) Object.keys(b.cards).forEach(function (w) { b.cards[w].forEach(function (c) { m[c.id] = c; }); });
+    recs[kind] = m;
+    if (page === kind) {
+      var before = selected.size;
+      selected.forEach(function (id) { if (!(id in m) || m[id].locked === 2) selected.delete(id); });
+      if (selected.size !== before) syncRequestTarget();
+    }
+  }
+  function indexIdol() {
+    idolIdx = {};
+    var b = books.idol;
+    if (!b || !b.regions) return;
+    b.regions.forEach(function (rg, ri) {
+      rg.groups.forEach(function (g) {
+        g.members.forEach(function (m) {
+          idolIdx[m.id] = { name: m.name, img: m.img, region: rg.name || '未分类', regionIndex: ri };
+        });
+      });
+    });
+  }
+  function setLockedLocal(kind, id, val) {
+    if (kind === '48' && state) state.cards.forEach(function (c) { if (c.id === id) c.locked = val; });
+    var b = books[kind];
+    if (b && b.cards) Object.keys(b.cards).forEach(function (w) { b.cards[w].forEach(function (c) { if (c.id === id) c.locked = val; }); });
+  }
+
+  /* ---------- 通用卡片 ---------- */
+  // 卡牌详情页 /d/<token>/<type>/<id>：type 0=48、1=地偶，id 为成员 id
+  function openDetail(kind, wid) {
+    location.href = '../d/' + token + '/' + (kind === 'idol' ? 1 : 0) + '/' + encodeURIComponent(wid);
+  }
+  // 长按卡片进入详情页；长按触发后吞掉随后的那次点击，避免同时选中卡牌
+  function bindLongPress(d, kind, wid) {
+    var timer = null, fired = false;
+    function start() { fired = false; clearTimeout(timer); timer = setTimeout(function () { fired = true; openDetail(kind, wid); }, 500); }
+    function cancel() { clearTimeout(timer); }
+    d.addEventListener('touchstart', start, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (t) { d.addEventListener(t, cancel); });
+    d.addEventListener('mousedown', start);
+    d.addEventListener('contextmenu', function (e) { e.preventDefault(); });      // 避免长按弹出系统菜单
+    d.addEventListener('click', function (e) {
+      if (fired) { fired = false; e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+  }
+  function makeCard(opt) {
+    // opt: {square, img, name, sense(null=未抽到), id, locked, kind}
+    var ghost = opt.sense === null;
+    var sys = !ghost && opt.locked === 2;        // 系统锁定：不可兑换、用户不能改锁
+    var locked = !ghost && !!opt.locked;
+    if (!ghost && opt.wid !== undefined) cardMeta[opt.kind + ':' + opt.id] = { wid: opt.wid, name: opt.name };
+    var ghostSelected = ghost && ghostSel && ghostSel.kind === opt.kind && ghostSel.wid === opt.wid;
+    var d = el('div', 'c' + (opt.square ? ' sq' : '') + (ghost ? ' ghost' : '') + (sys ? ' sys' : '') +
+      (!ghost && opt.sense >= threshold() ? ' hi' : '') + ((!ghost && selected.has(opt.id)) || ghostSelected ? ' sel' : ''));
+    var ph = el('div', 'ph');
+    var img = el('img'); img.alt = ''; img.loading = 'lazy';
+    img.setAttribute('referrerpolicy', 'no-referrer');
+    img.onerror = function () { img.onerror = null; img.src = DEFAULT_AVATAR; };
+    img.src = opt.img || DEFAULT_AVATAR;
+    ph.appendChild(img);
+    var meta = el('div', 'meta');
+    meta.appendChild(el('div', 'n', opt.name));
+    meta.appendChild(el('div', 's', ghost ? '未抽到' : '情愫 ' + opt.sense + '%'));
+    d.appendChild(ph); d.appendChild(meta);
+    if (opt.wid !== undefined && opt.kind) bindLongPress(d, opt.kind, opt.wid);   // 自己的卡 / 未收集的卡都可长按进入详情
+    if (ghost) d.onclick = function () { toggleGhost(opt); };   // 未收集的卡：没有选中已有卡牌时可选中一张，用来求购
+    if (!ghost) {
+      // 右上角小锁：默认打开；点击上锁(1)，再点解锁(0)；系统锁定(2)不可点击
+      var lk = el('span', 'lock' + (locked  ? ' on' : '') + (sys ? ' sysl' : ''));
+      var icon = $('lockTemplate').content.firstElementChild.cloneNode(true);
+      icon.firstElementChild.setAttribute('href', locked ? '#iconLocked' : '#iconUnlocked');
+      lk.appendChild(icon);
+      lk.title = sys ? '系统锁定，不可修改' : (locked  ? '已上锁，点击解锁' : '点击上锁');
+      lk.onclick = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();   // 不触发选中
+        if (!sys) setLock(opt.kind, opt.id, !locked );
+      };
+      d.appendChild(lk);
+      if (!locked) d.onclick = function () { toggle(opt.id); };  // 未抽到、系统锁定的卡不能选中
+    }
+    return d;
+  }
+    function setLock(kind, id, lock) {
+      call('lock', { kind: kind, id: id, lock: lock }).then(function (d) {
+        if (d.ok) {
+          setLockedLocal(kind, id, d.locked);
+          if (d.locked) {
+            selected.delete(id);
+            syncRequestTarget();
+          }
+          renderBody();
+          renderDock();
+        } else {
+          toast(d.error || '操作失败');
+          if (kind === 'idol') loadBook('idol'); else { load(); if (books['48']) { books['48'] = null; if (mode === 'book') loadBook('48'); } }
+        }
+      }).catch(function () { toast('网络错误'); });
+    }
+  /* ---------- 背包 ---------- */
+  function bagItems() {
+    var items = [];
+    if (page === '48') {
+      if (state) state.cards.forEach(function (c) {
+        items.push({ id: c.id, wid: c.wife_id, name: c.name, img: '../img/' + encodeURIComponent(c.wife_id), sense: c.sense, locked: c.locked });
+      });
+      items.sort(function (a, b) { return b.sense - a.sense || a.name.localeCompare(b.name, 'zh-Hans-CN'); });
+    } else {
+      var b = books.idol;
+      if (b && b.cards) Object.keys(b.cards).forEach(function (wid) {
+        var m = idolIdx[wid] || { name: wid, img: '', region: '未分类', regionIndex: 9999 };
+        b.cards[wid].forEach(function (c) {
+          items.push({ id: c.id, wid: wid, name: m.name, img: m.img, sense: c.sense, locked: c.locked,
+            region: m.region, regionIndex: m.regionIndex });
+        });
+      });
+      if (idolBagSort === 'sense') {
+        items.sort(function (a, b) { return b.sense - a.sense || a.name.localeCompare(b.name, 'zh-Hans-CN'); });
+      } else {
+        items.sort(function (a, b) {
+          return a.regionIndex - b.regionIndex ||
+            a.name.localeCompare(b.name, 'zh-Hans-CN') ||
+            b.sense - a.sense ||
+            a.id - b.id;
+        });
+      }
+    }
+    return items;
+  }
+  function renderBag() {
+    var items = bagItems();
+    var grid = $('grid'); grid.textContent = '';
+    $('idolSort').hidden = !(page === 'idol' && mode === 'bag');
+    $('sortSense').classList.toggle('on', idolBagSort === 'sense');
+    $('sortMember').classList.toggle('on', idolBagSort === 'member');
+
+    if (page === 'idol' && idolBagSort === 'member') {
+      var currentRegion = null, regionGrid = null;
+      items.forEach(function (it) {
+        if (it.region !== currentRegion) {
+          currentRegion = it.region;
+          var heading = el('div', 'rg');
+          heading.style.cursor = 'default';
+          heading.appendChild(el('span', 'arrow', '▾'));
+          heading.appendChild(el('span', '', currentRegion));
+          grid.appendChild(heading);
+          regionGrid = el('div', 'grid gpanel');
+          grid.appendChild(regionGrid);
+        }
+        regionGrid.appendChild(makeCard({ square: square(), img: it.img, name: it.name, sense: it.sense, id: it.id, locked: it.locked, kind: page, wid: it.wid }));
+      });
+    } else {
+      items.forEach(function (it) {
+        grid.appendChild(makeCard({ square: square(), img: it.img, name: it.name, sense: it.sense, id: it.id, locked: it.locked, kind: page, wid: it.wid }));
+      });
+    }
+    var ready = page === '48' ? !!state : !!books.idol;
+    $('count').textContent = ready ? '共 ' + items.length + ' 张' : '';
+    $('empty').textContent = ready ? '还没有卡牌，去群里抽几个老婆吧~' : '加载中…';
+    $('empty').hidden = items.length > 0;
+    // 一键选中未带走：已上锁(1)和系统锁定(2)的卡不选
+    var low = items.filter(function (c) { return c.sense < threshold() && !c.locked; }).length;
+    $('selLow').disabled = low === 0;
+    $('selLow').textContent = '一键选中未带走' + (low ? '（' + low + '）' : '');
+    $('clear').disabled = selected.size === 0;
+  }
+
+  /* ---------- 图鉴 ---------- */
+  function findGroupIn(b, key) {
+    if (!b || !key) return null;
+    for (var i = 0; i < b.regions.length; i++) {
+      var rg = b.regions[i];
+      for (var j = 0; j < rg.groups.length; j++) {
+        if (rg.name + '\u0001' + rg.groups[j].name === key) return rg.groups[j];
+      }
+    }
+    return null;
+  }
+  function appendMemberCards(grid, m) {
+    var b = books[page];
+    var list = b.cards[m.id];
+    if (list && list.length) {
+      // 抽到几次就展示几张卡
+      list.forEach(function (c) {
+        grid.appendChild(makeCard({ square: square(), img: memberImg(m), name: m.name, sense: c.sense, id: c.id, locked: c.locked, kind: page, wid: m.id }));
+      });
+    } else {
+      grid.appendChild(makeCard({ square: square(), img: memberImg(m), name: m.name, sense: null, id: null, kind: page, wid: m.id }));
+    }
+  }
+  function renderBookTags() {
+    var box = $('cats'); box.textContent = '';
+    groupGrid = null;
+    var b = books[page], u = ui[page];
+    if (!b) { box.appendChild(el('div', 'hint', '加载中…')); return; }
+    if (b.error) { box.appendChild(el('div', 'hint', b.error)); return; }
+    var first = el('div', 'chips');
+    first.appendChild(el('span', 'chip all', '全部(' + b.owned + '/' + b.total + ')'));   // 不可点击
+    box.appendChild(first);
+    b.regions.forEach(function (rg) {
+      var named = rg.name !== '';                 // 48 没有地区，直接显示团标签
+      var open = !named || u.openRegions.has(rg.name);
+      if (named) {
+        // 城市名：点击展开/收起其下的团体标签
+        var h = el('div', 'rg');
+        h.appendChild(el('span', 'arrow', open ? '▾' : '▸'));
+        h.appendChild(el('span', '', rg.name));
+        h.appendChild(el('small', '', '(' + rg.owned + '/' + rg.total + ')'));
+        h.onclick = function () {
+          if (open) {
+            u.openRegions.delete(rg.name);
+            if (u.openKey && u.openKey.indexOf(rg.name + '\u0001') === 0) u.openKey = null;
+          } else u.openRegions.add(rg.name);
+          renderBookTags(); renderBookCards();
+        };
+        box.appendChild(h);
+      }
+      if (!open) return;
+      var row = el('div', 'chips');
+      rg.groups.forEach(function (g) {
+        var key = rg.name + '\u0001' + g.name;
+        var btn = el('button', 'chip' + (u.openKey === key ? ' on' : ''), g.name + '(' + g.owned + '/' + g.total + ')');
+        if (g.style) btn.setAttribute('style', g.style);          // 队伍颜色（可为渐变）
+        btn.onclick = function () {
+          u.openKey = (u.openKey === key) ? null : key;
+          renderBookTags(); renderBookCards();
+        };
+        row.appendChild(btn);
+        if (u.openKey === key) {
+          // 紧跟在该团标签之后、下一个标签之前，插入占满整行的容器，下一个标签被挤到下一行
+          var panel = el('div', 'gpanel');
+          var grid = el('div', 'grid');
+          panel.appendChild(grid);
+          row.appendChild(panel);
+          groupGrid = grid;
+        }
+      });
+      box.appendChild(row);
+    });
+  }
+  function searchTerms() { return query.trim().toLowerCase().split(/\s+/).filter(Boolean); }
+  function renderBookCards() {
+    // 搜索结果显示在搜索栏下方；团的卡片显示在各自的团标签之后（groupGrid）
+    var sgrid = $('igrid'); sgrid.textContent = '';
+    var title = $('gtitle'); title.textContent = '';
+    var terms = searchTerms();
+    $('cats').hidden = terms.length > 0;          // 搜索时隐藏城市和团名标签
+    var b = books[page];
+    var usable = !!b && !b.error;
+
+    if (terms.length) {
+      if (!usable) return;
+      var hit = 0, shown = 0;
+      b.regions.forEach(function (rg) {
+        rg.groups.forEach(function (g) {
+          g.members.forEach(function (m) {
+            var key = (m.k || (m.name + ' ' + g.name)).toLowerCase();
+            if (!terms.every(function (t) { return key.indexOf(t) !== -1; })) return;
+            hit++;
+            if (shown < SEARCH_LIMIT) { shown++; appendMemberCards(sgrid, m); }
+          });
+        });
+      });
+      title.textContent = hit ? '搜索结果 (' + hit + ')' : '没有找到匹配的成员';
+      if (hit > shown) title.appendChild(el('small', '', '仅显示前 ' + shown + ' 个，请输入更多关键字缩小范围'));
+      return;
+    }
+
+    var g = findGroupIn(b, ui[page].openKey);
+    if (g && groupGrid) {
+      groupGrid.textContent = '';
+      g.members.forEach(function (m) { appendMemberCards(groupGrid, m); });
+    }
+  }
+
+  /* ---------- 总渲染 ---------- */
+  function renderBody() { if (page === 'hilo' || page === 'sense') return; if (page === 'market') renderMarket(); else if (page === 'group') renderGroup(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
+  function renderDock() {
+    var hasSel = selected.size > 0, hasGhost = !!ghostSel;
+    $('gain').textContent = gainOf();
+    $('dock').classList.toggle('on', (page === '48' || page === 'idol') && (hasSel || hasGhost));
+    // 选中已有卡牌：回收价 /（仅单张时）上架 / 回收 /（仅单张时）求购、详情；选中未收集的卡：求购、详情
+    $('dockT').hidden = !hasSel;
+    $('sell').hidden = !(hasSel && selected.size === 1);
+    $('reqBtn').hidden = !hasGhost;
+    $('detailBtn').hidden = !hasGhost;            // 自己的卡（单张选中）或未收集的卡：最右侧有「详情」
+    $('redeem').hidden = !hasSel;
+    $('redeem').disabled = busy || !hasSel;
+    if (mode === 'bag') $('clear').disabled = selected.size === 0;
+  }
+  function renderTop() {
+    $('uid').textContent = state.nick; $('uid').title = state.nick;
+    $('coins').textContent = state.coins;
+    $('entries').textContent = state.entries;
+    $('cost').textContent = state.entry_cost;
+    $('exch').disabled = busy || gamePending || parseFloat(state.coins) < state.entry_cost;
+    if (page === 'sense') senseControls();
+    if (page === 'hilo') gameControls();
+  }
+  function renderSwitch(id, right) {
+    var bar = $(id), buttons = bar.querySelectorAll('button');
+    bar.classList.toggle('right', right);
+    buttons[0].setAttribute('aria-pressed', String(!right));
+    buttons[1].setAttribute('aria-pressed', String(right));
+  }
+  function renderModeUI() {
+    var m = mode;
+    var isCard = page === '48' || page === 'idol';
+    navItems.forEach(function (item) {
+      if (item.dataset.page !== page) { item.removeAttribute('aria-current'); return; }
+      if (!item.hasAttribute('aria-current')) {
+        item.setAttribute('aria-current', 'page');
+        $('pageTitle').textContent = item.textContent;
+        $('pageTitle').prepend(item.querySelector('.icon').cloneNode(true));
+      }
+    });
+    $('groupSub').hidden = page !== 'group';
+    $('mode').hidden = !isCard;
+    renderSwitch('mode', m === 'book');
+    $('sub').hidden = !(page === '48' && m === 'book');      // 只有 48 图鉴可选 按期数 / 按团
+    $('subPeriod').classList.toggle('on', sub48 === 'period');
+    $('subTeam').classList.toggle('on', sub48 === 'team');
+  }
+  function renderMain() {
+    renderModeUI();
+    var playing = page === 'hilo';
+    var isCard = page === '48' || page === 'idol';
+    document.body.classList.toggle('playing', playing);
+    $('panel').classList.toggle('playing', playing);
+    $('gameTools').hidden = !playing;
+    $('senseTools').hidden = $('sense').hidden = page !== 'sense';
+    $('banners').hidden = playing || page === 'sense';
+    $('hilo').hidden = !playing;
+    $('market').hidden = page !== 'market';
+    $('group').hidden = page !== 'group';
+    $('bag').hidden = !isCard || mode !== 'bag';
+    $('cat').hidden = !isCard || mode !== 'book';
+    if (isCard && mode === 'book') renderBookTags();
+    renderBody();
+    renderDock();
+  }
+
+  /* ---------- 数据加载 ---------- */
+  // 自己的求购收到了还没同意 / 拒绝的回应：账号栏下方横幅提醒，点击跳转到该求购
+  function renderBanners() {
+    var box = $('banners'); box.textContent = '';
+    (state.pending || []).forEach(function (p) {
+      var b = el('div', 'banner', '您对「' + p.name + '」的求购有 ' + p.count + ' 条回应待处理，点击查看 ›');
+      b.onclick = function () { location.href = '../r/' + token + '/' + p.request_id; };
+      box.appendChild(b);
+    });
+  }
+  function applyState(d) {
+    state = d;
+    var available = (d.games || []).map(function (game) { return game.key; });
+    var anyGame = false;
+    $('gameMenu').querySelectorAll('[data-page]').forEach(function (item) {
+      item.hidden = !available.includes(item.dataset.page);
+      if (!item.hidden) anyGame = true;
+    });
+    $('gameMenu').hidden = $('gameDivider').hidden = !anyGame;
+    reindex('48');
+    renderTop(); renderBanners();
+    if (page === '48') renderMain();
+  }
+  function loadBook(kind) {
+    var path = kind === 'idol' ? 'idol' : 'star48?by=' + sub48;
+    return call(path).then(function (d) {
+      if (kind === '48' && d.by && d.by !== sub48) return;    // 已切换分类方式，丢弃过期数据
+      if (!d.ok) d = { error: d.error || '加载失败', regions: [], cards: {}, total: 0, owned: 0 };
+      books[kind] = d;
+      if (kind === 'idol') indexIdol();
+      reindex(kind);
+      var u = ui[kind];
+      if (u.openKey && !findGroupIn(d, u.openKey)) u.openKey = null;
+      if (page === kind) renderMain();
+    }).catch(function () { toast('网络错误'); });
+  }
+  function ensureData() {
+    if (page === 'market' && !market) loadMarket();
+    if (page === 'group' && !groupData) loadGroup();
+    if (page === 'idol' && !books.idol) loadBook('idol');            // 地偶背包 / 图鉴都需要这份数据
+    if (page === '48' && mode === 'book' && !books['48']) loadBook('48');
+  }
+  function resetView() {
+    selected.clear(); ghostSel = null;
+    query = ''; $('q').value = '';
+  }
+  function setPage(p) {
+    if (p === page) return;
+    if (gamePending || ((p === 'hilo' || p === 'sense') && busy)) { toast('正在处理，请稍候'); return; }
+    if (p === 'hilo') {
+      hand = null; finished = false; classicMode = false;
+      $('finish').hidden = $('take').hidden = $('newRound').hidden = true;
+      $('chipRow').hidden = false;
+      $('hilo').classList.remove('dealing');
+      $('gameBets').textContent = $('pathCards').textContent = '';
+      $('hole').classList.remove('open');
+      score({wins:0,multi:1});
+      pokerFace($('hole'), null); pokerFace($('shown'), null);
+    }
+    if (p === 'sense' || location.hash === '#sense') {
+      history.replaceState(null, '', location.pathname + location.search + (p === 'sense' ? '#sense' : ''));
+    }
+    page = p; resetView();
+    window.scrollTo(0, 0);
+    renderMain(); ensureData();
+    if (p === 'sense') {
+      senseData = null; senseLog(); senseRequest('state');
+    }
+    if (p === 'hilo') gameRequest();
+  }
+  function setMode(m) {
+    if (mode === m) return;
+    mode = m; resetView(); renderMain(); ensureData();
+  }
+  function setSub(x) {
+    if (sub48 === x) return;
+    sub48 = x; books['48'] = null;
+    ui['48'].openKey = null; ui['48'].openRegions.clear();
+    reindex('48'); resetView(); renderMain(); loadBook('48');
+  }
+
+
+  /* ---------- 价格输入框 ---------- */
+  var priceCb = null, priceMode = 'single', editCb = null, editOrig = '';
+  // 税：税后 = 税前 × (1 - 税率)，向下取整到一位小数；后端给钱时按同样的规则计算；一律向下取整到一位小数
+  function taxRate() { return state && state.tax_rate !== undefined ? Number(state.tax_rate) : 4; }
+  function tenths(v) { return Math.round(parseFloat(v) * 10); }                                   // "12.5" -> 125
+  function netOf(t) { return Math.floor(t * (100 - taxRate()) / 100 + 1e-9); }              // 税前 -> 税后（十分位整数）
+  function grossOf(t) { return Math.floor(t * 100 / (100 - taxRate()) + 1e-9); }            // 税后 -> 税前
+  function fmt10(t) { return (t / 10).toFixed(1); }
+  function validPrice(v) { return /^\d+(\.\d)?$/.test(v) && parseFloat(v) > 0; }
+  function numOrNull(v) { v = v.trim(); return v !== '' && !isNaN(parseFloat(v)) ? tenths(v) : null; }
+
+  // 求购：单个输入框
+  function askPrice(title, hint, cb) {
+    priceMode = 'single';
+    $('mTitle').hidden = false; $('mHint').hidden = false; $('mInput').hidden = false;
+    $('mDual').hidden = true; $('mNote').hidden = true;
+    $('mRowStd').hidden = false; $('mRowEdit').hidden = true;
+    $('mTitle').textContent = title; $('mHint').textContent = hint;
+    $('mInput').value = ''; priceCb = cb; $('modal').hidden = false;
+    if ($('mInput').focus) $('mInput').focus();
+  }
+  // 出售：左「出售价格」右「您将会获得」，改任意一个另一个随之变化；只提交税前的出售价格
+  function askSell(cb) {
+    priceMode = 'dual';
+    $('mTitle').hidden = true; $('mHint').hidden = true; $('mInput').hidden = true;
+    $('mDual').hidden = false; $('mNote').hidden = false;
+    $('mRowStd').hidden = false; $('mRowEdit').hidden = true;
+    $('mNote').textContent = '出售成交时将收取 ' + taxRate() + '% 的手续费';
+    $('mLeft').value = ''; $('mRight').value = ''; priceCb = cb; $('modal').hidden = false;
+    if ($('mLeft').focus) $('mLeft').focus();
+  }
+  // 自己出售中的商品：与出售时相同的两个输入框（自动填入原价），两个按钮：修改价格 / 下架
+  function askEditSale(o, onModify, onTakedown) {
+    priceMode = 'dual';
+    $('mTitle').hidden = false; $('mTitle').textContent = '出售「' + o.name + '」';
+    $('mHint').hidden = true; $('mInput').hidden = true;
+    $('mDual').hidden = false; $('mNote').hidden = false;
+    $('mNote').textContent = '出售成交时将收取 ' + taxRate() + '% 的手续费';
+    $('mLeft').value = o.price; $('mRight').value = fmt10(netOf(tenths(o.price)));
+    $('mRowStd').hidden = true; $('mRowEdit').hidden = false;
+    editOrig = o.price; editCb = { modify: onModify, takedown: onTakedown };
+    priceCb = null; $('modal').hidden = false;
+    if ($('mLeft').focus) $('mLeft').focus();
+  }
+  function closePrice() { $('modal').hidden = true; priceCb = null; editCb = null; }
+  function submitPrice() {
+    if (editCb) { $('mReprice').onclick(); return; }        // 编辑出售时，回车 = 修改价格
+    var v = (priceMode === 'dual' ? $('mLeft') : $('mInput')).value.trim();
+    if (!validPrice(v)) { toast('请输入大于 0 的价格，最多一位小数'); return; }
+    var cb = priceCb; closePrice();
+    if (cb) cb(v);
+  }
+
+  /* ---------- 市场操作 ---------- */
+  function invalidateAll() {
+    books['48'] = null; books.idol = null; market = null; groupData = null;
+    reindex('48'); reindex('idol');
+    ensureData();
+  }
+  function doAction(action, body, okMsg) {
+    if (busy) return;
+    busy = true; renderDock();
+    return call(action, body).then(function (d) {
+      busy = false;
+      if (d.ok) {
+        selected.clear(); ghostSel = null;
+        if (d.state) applyState(d.state);
+        invalidateAll();
+        renderMain();
+        toast(okMsg);
+      } else {
+        renderDock(); toast(d.error || '操作失败');
+        market = null; ensureData();
+      }
+    }).catch(function () { busy = false; renderDock(); toast('网络错误'); });
+  }
+  // 上架：背包 / 图鉴里选中单张卡牌后，在底栏点「上架」
+  $('sell').onclick = function () {
+    if (selected.size !== 1) return;
+    var id = Array.from(selected)[0], kind = page;
+    askSell(function (price) {
+      doAction('sell', { kind: kind, id: id, price: price }, '上架成功');    // 只提交税前的出售价格
+    });
+  };
+  // 求购：图鉴里选中一张未收集的卡后，在底栏点「求购」
+  $('reqBtn').onclick = function () {
+    if (!ghostSel) return;
+    var g = ghostSel;
+    askPrice('求购「' + g.name + '」', '求购价格（发布时预扣，取消后退还）', function (price) {
+      doAction('request', { kind: g.kind, wife_id: g.wid, price: price }, '求购已发布');
+    });
+  };
+  $('detailBtn').onclick = function () { if (ghostSel) openDetail(ghostSel.kind, ghostSel.wid); };
+  $('mCancel').onclick = closePrice;
+  $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closePrice(); });   // 点空白处关闭
+  $('mReprice').onclick = function () {
+    var v = $('mLeft').value.trim();
+    if (!validPrice(v)) { toast('请输入大于 0 的价格，最多一位小数'); return; }
+    if (tenths(v) === tenths(editOrig)) { toast('价格没有变化'); return; }
+    var cb = editCb; closePrice();
+    if (cb) cb.modify(v);
+  };
+  $('mTakedown').onclick = function () { var cb = editCb; closePrice(); if (cb) cb.takedown(); };
+  $('mOk').onclick = submitPrice;
+  $('mInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+  $('mLeft').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+  $('mRight').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPrice(); });
+  $('mLeft').addEventListener('input', function () {                // 出售价格 -> 您将会获得 = 左 × (1-税率)
+    var t = numOrNull($('mLeft').value);
+    $('mRight').value = t === null ? '' : fmt10(netOf(t));
+  });
+  $('mRight').addEventListener('input', function () {               // 您将会获得 -> 出售价格 = 右 ÷ (1-税率)
+    var t = numOrNull($('mRight').value);
+    $('mLeft').value = t === null ? '' : fmt10(grossOf(t));
+  });
+  $('mRight').addEventListener('change', function () {              // 输入结束后，按出售价格重新算一次，保证与后端实收一致
+    var t = numOrNull($('mLeft').value);
+    if (t !== null) $('mRight').value = fmt10(netOf(t));
+  });
+
+  /* ---------- 市场页：只展示已上架的出售和求购 ---------- */
+  function loadMarket() {
+    return call('market').then(function (d) {
+      if (!d.ok) { toast(d.error || '加载失败'); return; }
+      market = d;
+      if (page === 'market') renderMarket();
+    }).catch(function () { toast('网络错误'); });
+  }
+  function nameSort(a, b) { return a.name.localeCompare(b.name, 'zh-Hans-CN') || a.id - b.id; }
+  function makeOrderCard(o, isSale) {
+    var hi = isSale && o.sense >= threshold();
+    var d = el('div', 'c' + (o.card_type === 1 ? ' sq' : '') + (hi ? ' hi' : ''));
+    var ph = el('div', 'ph');
+    var img = el('img'); img.alt = ''; img.loading = 'lazy';
+    img.setAttribute('referrerpolicy', 'no-referrer');
+    img.onerror = function () { img.onerror = null; img.src = DEFAULT_AVATAR; };
+    img.src = (o.card_type === 1 ? o.img : '../img/' + encodeURIComponent(o.wife_id)) || DEFAULT_AVATAR;
+    ph.appendChild(img);
+    var meta = el('div', 'meta');
+    meta.appendChild(el('div', 'n', o.name));
+    if (isSale) meta.appendChild(el('div', 's', '情愫 ' + o.sense + '%'));
+    var price = el('div', 'price');                    // 价格前用金币图标，不写“金币”
+    var coin = el('img', 'coin'); coin.alt = ''; coin.src = '../static/primogem.webp';
+    price.appendChild(coin); price.appendChild(el('span', '', o.price));
+    meta.appendChild(price);
+    var who = el('div', 'who' + (o.mine ? ' mine' : ''), o.mine ? (isSale ? '您的出售' : '您的求购') : o.user);
+    if (!o.mine) who.title = o.user;
+    meta.appendChild(who);
+    d.appendChild(ph); d.appendChild(meta);
+    d.onclick = isSale ? function () { onSale(o); } : function () { location.href = '../r/' + token + '/' + o.id; };
+    return d;
+  }
+  function onSale(o) {
+    if (busy) return;
+    if (o.mine) {                                      // 自己的出售：弹窗里可以修改价格或下架
+      askEditSale(o,
+        function (price) { doAction('reprice', { id: o.id, price: price }, '价格已修改'); },
+        function () { doAction('cancel_sell', { id: o.id }, '已下架'); });
+      return;
+    }
+    if (state && parseFloat(state.coins) < parseFloat(o.price)) { toast('金币不足'); return; }
+    if (confirm('是否以 ' + o.price + ' 金币购买「' + o.name + '」（情愫 ' + o.sense + '%）？')) doAction('buy', { id: o.id, price: o.price }, '购买成功');   // 带上看到的价格，卖家刚改价时后端会拒绝
+  }
+  function renderMarket() {
+    var sells = $('sells'), reqs = $('reqs');
+    sells.textContent = ''; reqs.textContent = '';
+    if (!market) { $('sellsEmpty').textContent = '加载中…'; $('sellsEmpty').hidden = false; $('reqsEmpty').hidden = true; return; }
+    $('sellsEmpty').textContent = '暂无出售'; $('reqsEmpty').textContent = '暂无求购';
+    // 48 和地偶不区分，统一按显示的名字排序
+    market.sells.slice().sort(nameSort).forEach(function (o) { sells.appendChild(makeOrderCard(o, true)); });
+    market.requests.slice().sort(nameSort).forEach(function (o) { reqs.appendChild(makeOrderCard(o, false)); });
+    $('sellsEmpty').hidden = market.sells.length > 0;
+    $('reqsEmpty').hidden = market.requests.length > 0;
+  }
+
+
+  /* ---------- 群：本群带走偶像排名 ---------- */
+  function loadGroup() {
+    return call('group').then(function (d) {
+      if (!d.ok) { toast(d.error || '加载失败'); return; }
+      groupData = d;
+      if (page === 'group') renderGroup();
+    }).catch(function () { toast('网络错误'); });
+  }
+  function setGroupKind(k) {
+    if (groupKind === k) return;
+    groupKind = k; renderGroup();
+  }
+  function renderGroup() {
+    renderSwitch('groupSub', groupKind === 'idol');
+    var box = $('grpList'); box.textContent = '';
+    if (!groupData) { box.appendChild(el('div', 'empty small', '加载中…')); return; }
+    var list = groupData.kinds[groupKind] || [];
+    if (!list.length) { box.appendChild(el('div', 'empty small', '本群还没有注册账号')); return; }
+    var max = list.reduce(function (m, u) { return Math.max(m, u.cnt); }, 0);   // 柱状条按最大值分配长度
+    list.forEach(function (u) {
+      var row = el('div', 'grow');
+      var av = el('img', 'gav'); av.alt = ''; av.loading = 'lazy';
+      av.setAttribute('referrerpolicy', 'no-referrer');
+      av.onerror = function () { av.onerror = null; av.src = DEFAULT_AVATAR; };
+      av.src = u.avatar || DEFAULT_AVATAR;
+      var right = el('div', 'gr');
+      var name = el('div', 'gn' + (u.mine ? ' mine' : ''), u.nick); name.title = u.nick;
+      var line = el('div', 'gline');
+      var bar = el('div', 'gbar'), fill = el('div', 'gfill');
+      fill.style.width = (max > 0 ? u.cnt / max * 100 : 0) + '%';
+      bar.appendChild(fill);
+      line.appendChild(bar); line.appendChild(el('span', 'gcnt', String(u.cnt)));   // 数量标签只显示数字
+      right.appendChild(name); right.appendChild(line);
+      row.appendChild(av); row.appendChild(right);
+      box.appendChild(row);
+    });
+    if (groupKind === '48') renderUpHistory(box);
+  }
+  // 历史 UP 池（仅 48）：每天本群的 UP 成员，右边是它当天被本群抽到的次数，从近到远
+  function renderUpHistory(box) {
+    box.appendChild(el('div', 'mtitle', '历史UP池'));
+    var up = groupData.up_history || [];
+    if (!up.length) { box.appendChild(el('div', 'empty small', '暂无记录')); return; }
+    up.forEach(function (u) {
+      var row = el('div', 'grow');
+      var av = el('img', 'gav up'); av.alt = ''; av.loading = 'lazy';
+      av.setAttribute('referrerpolicy', 'no-referrer');
+      av.onerror = function () { av.onerror = null; av.src = DEFAULT_AVATAR; };
+      av.src = '../img/' + encodeURIComponent(u.wife_id);
+      var right = el('div', 'gr');
+      var name = el('div', 'gn', u.name); name.title = u.name;
+      right.appendChild(name); right.appendChild(el('div', 'gd', u.day));
+      var cnt = el('span', 'gcnt', u.count + ' 次'); cnt.title = '当天被抽到的次数';
+      row.appendChild(av); row.appendChild(right); row.appendChild(cnt);
+      box.appendChild(row);
+    });
+  }
+
+  /* ---------- 游戏 / 猜情愫 ---------- */
+  var senseData = null, senseKind = '48', senseError = '';
+  var senseDraft = { '48': {target:50,stake:10}, idol: {target:50,stake:10} };
+  function senseLabel(k) { return k === 'idol' ? '地偶' : '48'; }
+  function senseTime(sec) {
+    return new Date(sec * 1000).toLocaleString('zh-CN', {hour12:false});
+  }
+  function senseCard(t) {
+    var c = t.card, kind = senseLabel(t.kind);
+    var tile = el('figure','mini');
+    tile.title = kind + ' · ' + c.name + ' · 情愫 ' + c.sense + '\n下注 ' + t.stake + ' · ' + senseTime(t.placed) + '\n抽卡 ' + senseTime(c.drawn);
+    tile.appendChild(el('div','sense-target','>' + t.target));
+    var face = el('div','tiny'), img = el('img');
+    img.alt = c.name; img.loading = 'lazy'; img.draggable = false;
+    face.append(img, el('b','sense-value',c.sense), el('span','sense-kind',kind));
+    img.onerror = function () { img.replaceWith(el('span','sense-missing',c.name || c.wid)); };
+    var src = t.kind === 'idol' ? c.img : '../img/' + encodeURIComponent(c.wid);
+    if (src) img.src = src; else img.onerror();
+    tile.append(face, el('figcaption','factor' + (t.paid ? '' : ' loss'), (t.net >= 0 ? '+' : '') + money(t.net)));
+    return tile;
+  }
+  function senseLog() {
+    var log = $('senseHistory'); log.textContent = '';
+    if (senseData) {
+      // 已开出但尚未领取或结束的记录也显示，结算后由服务端流水接替。
+      Object.values(senseData.tickets).filter(function (t) { return t.card; })
+        .sort(function (a,b) { return b.card.drawn - a.card.drawn; })
+        .concat(senseData.history).forEach(function (t) { log.appendChild(senseCard(t)); });
+    }
+    $('senseEmpty').hidden = !senseData || !!log.childElementCount;
+    $('senseMore').hidden = !senseData || !senseData.before;
+  }
+  function senseControls() {
+    var d = senseData, k = senseKind, t = d && d.tickets[k], draft = senseDraft[k];
+    var locked = busy || gamePending, offline = !d || d.disabled || !d.available.includes(k);
+    var blocked = locked || offline || !!t;
+    renderSwitch('senseSwitch', k === 'idol');
+    $('senseSwitch').querySelectorAll('button').forEach(function (b) {
+      var entry = d && d.tickets[b.dataset.kind], tag = b.querySelector('small');
+      tag.hidden = !entry;
+      if (entry) {
+        tag.textContent = !entry.card ? '待抽' : entry.paid ? '待领' : '未中';
+        tag.classList.toggle('ready', !!entry.paid);
+      }
+      b.disabled = locked;
+    });
+    $('senseRefresh').disabled = $('senseMore').disabled = locked;
+    var target = (t || draft).target, stake = (t || draft).stake;
+    var chance = 100 - target, prize = t ? t.prize : Math.floor(stake * 990 / chance);
+    $('senseTarget').textContent = '>' + target;
+    $('senseRange').value = target;
+    $('senseRange').setAttribute('aria-valuetext','高于 ' + target);
+    $('senseRange').disabled = blocked;
+    $('senseMinus').disabled = blocked || target <= 1;
+    $('sensePlus').disabled = blocked || target >= 99;
+    $('senseTrack').style.setProperty('--cut', ((target - 1) / 98 * 100) + '%');
+    $('senseChance').textContent = chance + '%';
+    $('senseMulti').textContent = parseFloat((99/chance).toFixed(4)) + '×';
+    $('sensePrize').textContent = money(prize);
+    var bets = $('senseBets'), values = d ? d.bets : [];
+    if (bets.dataset.list !== values.join(',')) {
+      bets.dataset.list = values.join(',');
+      bets.textContent = '';
+      values.forEach(function (n) {
+        var b = el('button','',String(n)); b.dataset.bet = n;
+        b.onclick = function () { senseDraft[senseKind].stake = n; senseControls(); };
+        bets.appendChild(b);
+      });
+    }
+    Array.from(bets.children).forEach(function (b) {
+      b.disabled = blocked; b.setAttribute('aria-pressed',String(+b.dataset.bet === stake));
+    });
+    var action = $('senseAction'), note = $('senseNote');
+    action.className = ''; action.disabled = locked;
+    if (!d) {
+      action.textContent = gamePending ? '同步中…' : '重新同步';
+      note.textContent = senseError;
+    } else if (t) {
+      note.textContent = '下注于 ' + senseTime(t.placed);
+      if (!t.card) {
+        action.className = 'wait'; action.disabled = true;
+        action.textContent = '等待 ' + senseLabel(k) + ' 抽卡 · 抽后点刷新';
+        note.textContent += ' · 下一秒起算';
+      } else {
+        action.className = t.paid ? 'cashout' : 'ended';
+        action.textContent = t.paid ? '领取奖励 · ' + money(t.paid) : '结束';
+        note.textContent = t.card.name + ' · 情愫 ' + t.card.sense + ' · ' + (t.paid ? '猜中' : '未猜中');
+      }
+    } else {
+      var short = parseFloat(state.coins) < stake;
+      action.disabled = blocked || short;
+      action.textContent = offline ? '暂不可下注' : short ? '金币不足' : '下注 ' + stake + ' 金币';
+      note.textContent = prize === stake * 10 ? '这个门槛猜中仅返还本金' : '';
+    }
+  }
+  function setSenseTarget(n) {
+    senseDraft[senseKind].target = Math.max(1,Math.min(99,n)); senseControls();
+  }
+  $('senseRange').oninput = function () { setSenseTarget(+this.value); };
+  $('senseMinus').onclick = function () { setSenseTarget(+$('senseRange').value - 1); };
+  $('sensePlus').onclick = function () { setSenseTarget(+$('senseRange').value + 1); };
+  $('senseSwitch').querySelectorAll('button').forEach(function (b) {
+    b.onclick = function () { senseKind = b.dataset.kind; senseControls(); };
+  });
+  $('senseHelp').onclick = function () { showSheet('sense', this); };
+  $('senseRefresh').onclick = function () { senseRequest('state',true); };
+  $('senseMore').onclick = function () { senseRequest('history'); };
+  $('senseAction').onclick = function () {
+    if (!senseData) return senseRequest('state');
+    var t = senseData.tickets[senseKind];
+    if (!t) return senseRequest('play');
+    if (t.card) senseRequest(t.paid ? 'cashout' : 'finish');
+  };
+  async function senseRequest(action, manual) {
+    if (page !== 'sense' || busy || gamePending) return;
+    var k = senseKind, body = {game:'sense', action:action};
+    if (action === 'history') body.before = senseData.before;
+    else if (action !== 'state') {
+      body.kind = k; body.round = senseData.round;
+      if (action === 'play') { body.target = senseDraft[k].target; body.bet = senseDraft[k].stake; }
+    }
+    gamePending = true; senseError = ''; renderTop();
+    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); },15000);
+    try {
+      var data = await call('game',body,controller.signal);
+      if (!data.ok) throw new Error(data.error || '同步失败');
+      if (action === 'history') {
+        senseData.history.push.apply(senseData.history,data.history);
+        senseData.before = data.before;
+      } else {
+        var entering = !senseData;
+        senseData = data; state.coins = data.coins;
+        if (entering) {
+          var active = Object.keys(data.tickets);
+          senseKind = active.find(function (key) { return data.tickets[key].card; }) ||
+                      active[0] || (data.available.includes(k) ? k : data.available[0]) || '48';
+        }
+        Object.keys(senseDraft).forEach(function (key) {
+          var t = data.tickets[key];
+          if (t) senseDraft[key] = {target:t.target,stake:t.stake};
+          if (!data.bets.includes(senseDraft[key].stake)) senseDraft[key].stake = data.bets[0];
+        });
+        if (data.stale) toast('竞猜已更新，请核对当前状态');
+        else if (data.event) toast(data.event.paid ? '已领取 ' + money(data.event.paid) + ' 金币' : '本局已结束');
+        else if (action === 'play') toast(senseLabel(k) + ' 下注成功');
+        else if (manual) toast('已刷新两个卡池');
+      }
+      senseLog();
+    } catch (err) {
+      senseError = err.name === 'AbortError' || err.name === 'TypeError' ? '网络异常，请重新同步' : err.message;
+      if (action !== 'history') { senseData = null; senseLog(); }
+      toast(senseError);
+    } finally {
+      clearTimeout(timer); gamePending = false; renderTop();
+    }
+  }
+
+  /* ---------- 游戏 / Hi-Lo ---------- */
+  var hand = null, gameBet = null, gamePending = false;
+  var ranks = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  var suits = ['♠', '♥', '♣', '♦'];
+  function gameText(text, kind) {
+    $('gameStatus').className = 'verdict ' + (kind || '');
+    $('gameMsg').textContent = text;
+  }
+  function pokerFace(box, card) {
+    var old = box.querySelector('.poker-front');
+    if (old) old.remove();
+    if (!card) return;
+    var face = el('div', 'poker-side poker-front' + (card.suit % 2 ? ' red' : ''));
+    var image = el('img');
+    image.alt = ''; image.draggable = false;
+    var url = '../game-photo/' + card.photo;
+    image.onerror = function () {
+      if (!face.isConnected) return;
+      image.hidden = true;
+      var again = el('button','photo-retry','重试');
+      again.onclick = function () {
+        again.remove(); image.hidden = false; image.src = url+'?retry='+Date.now();
+      };
+      face.appendChild(again);
+    };
+    image.src = url; face.appendChild(image);
+    var corner = el('div', 'corner', ranks[card.rank]);
+    corner.appendChild(el('b', '', suits[card.suit]));
+    face.appendChild(corner);
+    var end = corner.cloneNode(true);
+    end.classList.add('end'); end.setAttribute('aria-hidden', 'true');
+    face.appendChild(end);
+    box.appendChild(face);
+  }
+  var finished = false;
+  var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var guesses = [$('guessHigh'), $('guessSame'), $('guessLow')];
+  var labels = {high:'高', same:'同点', low:'低', ge:'高或同', le:'低或同'};
+  function money(n) { return (n / 10).toFixed(1); }
+  function sleep(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
+  function preference(name, fallback) {
+    try { var v = localStorage.getItem('hilo.'+name); return v === null ? fallback : v === '1'; }
+    catch (err) { return fallback; }
+  }
+  function savePref(name, yes) {
+    try { localStorage.setItem('hilo.' + name, yes ? '1' : '0'); } catch (err) {}
+  }
+  // 只在本次游戏页面内沿用选择。未结束的局由服务器恢复模式。
+  var classicMode = false;
+  $('keepCard').checked = preference('keep', false);
+  function celebrate(collect) {
+    if (reducedMotion.matches) return;
+    var box = $('burst'), pos = box.getBoundingClientRect(), target = $('coins').getBoundingClientRect();
+    for (var i=0; i<(collect ? 35 : 16); i++) {
+      var dot = el('i','spark'), theta = Math.PI * 2 * Math.random(), distance = 65 + Math.random() * 165;
+      dot.style.left = collect ? '50%' : '72%';
+      dot.style.setProperty('--dx', Math.cos(theta)*distance+'px');
+      dot.style.setProperty('--dy', Math.sin(theta)*distance+'px');
+      dot.style.setProperty('--spark',['#ffe283','#97ffde','#aba2ff','#fff'][i%4]);
+      dot.style.animationDelay = (i%6)*.018+'s'; box.appendChild(dot);
+    }
+    setTimeout(function () { box.textContent = ''; },1000);
+    if (!collect) return;
+    for (var j=0; j<7; j++) {
+      var coin = el('img','flying-coin'), x = pos.left+pos.width/2, y = pos.top+pos.height/2;
+      coin.src = '../static/primogem.webp'; coin.alt = '';
+      coin.style.left = x+'px'; coin.style.top = y+'px';
+      coin.style.setProperty('--arc', (j-3)*18+'px');
+      coin.style.setProperty('--dx',target.left-x+'px'); coin.style.setProperty('--dy',target.top-y+'px');
+      coin.style.animationDelay = j*.045+'s'; document.body.appendChild(coin);
+      setTimeout(function (img) { img.remove(); },1150,coin);
+    }
+  }
+  function factorNumber(x) { return Number(x.toFixed(x < 10 ? 3 : 2)); }
+  function factorText(x) { return factorNumber(x)+'×'; }
+  function score(v, from) {
+    $('winCount').textContent = v.wins+' 连中';
+    var node = $('multiple'), end = v.multi;
+    node.classList.remove('bump');
+    if (!from || reducedMotion.matches) { node.textContent = v.wins ? factorText(end) : end.toFixed(2)+'×'; return; }
+    node.classList.add('bump');
+    var start = performance.now();
+    function tick(now) {
+      var t = Math.min(1, Math.max(0, (now-start)/350));
+      node.textContent = (from+(end-from)*(1-Math.pow(1-t,3))).toFixed(2)+'×';
+      if (t < 1) requestAnimationFrame(tick); else node.textContent = factorText(end);
+    }
+    requestAnimationFrame(tick);
+  }
+  function paintRow(list, v) {
+    list.textContent = '';
+    [v.start].concat(v.trace).forEach(function(card) {
+      var mini = el('div','mini'), face = el('div','tiny');
+      pokerFace(face,card);
+      var value = card.factor, cls = 'factor', caption;
+      if (value === undefined) {
+        cls += ' neutral'; caption = card.choice === 'skip' ? '跳过' : '首牌';
+      } else {
+        if (!value) cls += ' loss';
+        caption = '×' + factorNumber(value);
+      }
+      mini.appendChild(face);
+      mini.appendChild(el('span',cls,caption));
+      list.appendChild(mini);
+    });
+    list.scrollLeft = list.scrollWidth;
+  }
+  function trail(v) { paintRow($('pathCards'),v); }
+  function gameControls() {
+    var locked = busy || gamePending || !hand || !state;
+    var waiting = locked || finished;
+    $('classic').checked = classicMode;
+    $('classic').disabled = locked || !!hand.stake || hand.disabled;
+    // 结算和发牌期间只预览下一局的按钮，避免沿用上一张牌的赔率。
+    var rank = hand && hand.view ? hand.view.card.rank : null;
+    var dual = classicMode && rank !== 1 && rank !== 13;
+    var keys = dual ? ['ge',null,'le'] : ['high','same','low'];
+    if (!rank) {
+      guesses.forEach(function (btn,i) {
+        btn.hidden = !keys[i];
+        btn.querySelector('strong').textContent = labels[keys[i]] || '';
+        btn.querySelector('small').textContent = '';
+        delete btn.dataset.choice;
+      });
+    }
+    guesses.forEach(function (b) { b.disabled = true; });
+    $('swapCard').disabled = $('take').disabled = $('pick').disabled = waiting;
+    $('gameBets').querySelectorAll('button').forEach(function (b) {
+      b.disabled = waiting || !!hand.stake || Number(b.value)>Number(state.coins);
+      b.setAttribute('aria-pressed', String(Number(b.value) === gameBet));
+    });
+    if (waiting) return;
+    var v = hand.view, active = hand.stake > 0;
+    var bet = active ? hand.stake : gameBet, q = v.options[bet];
+    var poor = !active && Number(state.coins)<bet;
+    $('take').hidden = !active;
+    $('chipRow').hidden = active;
+    $('pick').hidden = active;
+    $('pick').disabled = active || hand.disabled;
+    $('take').disabled = !active;
+    $('takeValue').textContent = '领取 '+money(v.amount);
+    $('swapCard').disabled = v.skips >= 52 || hand.disabled;
+    $('swapCard').textContent = '↻ 跳过 '+(52-v.skips);
+    $('swapCard').setAttribute('aria-label','跳过本张，剩余 '+(52-v.skips)+' 次');
+    hiloLimit = v.limit; setLimit();
+    var canGuess = false;
+    guesses.forEach(function (btn,i) {
+      var side = keys[i], offer = q[side];
+      btn.hidden = !offer;
+      if (!offer) return;
+      btn.dataset.choice = side;
+      btn.querySelector('strong').textContent = labels[side];
+      var odds = (offer.count * 100 / 13).toFixed(2)+'%';
+      btn.querySelector('small').textContent = offer.allowed ? odds+' · '+factorText(offer.factor) : '超出上限';
+      btn.disabled = poor || !offer.allowed || hand.disabled;
+      if (offer.allowed) canGuess = true;
+    });
+    var msg = active ? '本局下注本金 '+bet+' · 继续或领取' : '选择方向下注';
+    if (!canGuess) msg = active ? '请领取或跳过' : '请换牌或调整本金';
+    if (poor) msg = '余额不足，最低 '+hand.bets[0]+' 金币';
+    if (hand.disabled) msg = '游戏已停用，请领取剩余奖金';
+    gameText(msg);
+  }
+  function setChips(data) {
+    if (!data.bets.includes(gameBet) || (!data.stake && Number(data.coins)<gameBet)) gameBet = data.bets[0];
+    $('gameBets').textContent = '';
+    data.bets.forEach(function (amount) {
+      var b = el('button','',String(amount)); b.value = amount;
+      b.onclick = function () { gameBet = amount; gameControls(); };
+      $('gameBets').appendChild(b);
+    });
+  }
+  function deal(data) {
+    hand = data; finished = false;
+    if (data.stake) classicMode = data.view.classic;
+    $('finish').hidden = $('newRound').hidden = true;
+    $('felt').className = 'felt';
+    $('hole').classList.remove('open');
+    pokerFace($('hole'), null);
+    pokerFace($('shown'), data.view.card);
+    setChips(data); trail(data.view); score(data.view);
+    $('hilo').classList.add('dealing');
+    gamePending = false;
+    if (state) { state.coins = data.coins; renderTop(); }
+  }
+  function endRound(data) {
+    var ev = data.event, lost = ev.kind === 'loss';
+    hand = data; finished = true; trail(ev);
+    $('finish').className = lost ? 'round-result lost' : 'round-result';
+    $('finishTitle').textContent = lost ? '本局结束' : ev.kind === 'auto' ? '已自动领取' : '已领取';
+    $('finishAmount').textContent = lost ? '×0' : money(ev.paid)+' 金币';
+    $('finishDetail').textContent = '本金 '+ev.stake+'  ·  连中 '+ev.wins+' 张'+(lost ? '' : '  ·  '+factorText(ev.multi));
+    $('finish').hidden = false;
+    $('newRound').hidden = false;
+    $('newRound').textContent = data.disabled ? '返回卡牌' : '下一局';
+    $('chipRow').hidden = $('take').hidden = true;
+    $('pick').hidden = true;
+    if (!lost) celebrate(true);
+    gamePending = false; state.coins = data.coins; renderTop();
+  }
+  async function reveal(data) {
+    var ev = data.event, loss = ev.kind === 'loss';
+    pokerFace($('hole'), ev.card);
+    $('hole').classList.add('open');
+    await sleep(reducedMotion.matches ? 0 : 440);
+    state.coins = data.coins; renderTop();
+    trail(ev);
+    if (loss) {
+      $('felt').classList.add('miss'); gameText('猜错了','lose');
+      score(ev);
+    } else {
+      $('felt').classList.add('paid'); score(ev,hand.view.multi);
+      gameText('连中 '+ev.wins+' 张','win');
+      celebrate(false);
+    }
+    await sleep(reducedMotion.matches ? 420 : 740);
+    if (ev.kind === 'win') deal(data); else endRound(data);
+  }
+  async function gameRequest(action, value) {
+    action = action || 'state';
+    if (gamePending || page !== 'hilo') return;
+    var body = { game:'hilo', action:action, keep:$('keepCard').checked };
+    if (action !== 'state') {
+      if (!hand || !state || busy || finished) return;
+      body.round = hand.round;
+      if (action === 'play') { body.choice = value; body.bet = hand.stake || gameBet; body.classic = classicMode; }
+      if (action === 'swap' && value !== undefined) body.pick = value;
+    }
+    gamePending = true;
+    $('gameRetry').hidden = true;
+    if (!hand) $('swapCard').textContent = '跳过';
+    $('hilo').classList.remove('dealing');
+    gameText(action === 'play' ? '翻牌中…' : action === 'cashout' ? '结算中…' : '正在发牌…');
+    gameControls(); if (state) renderTop();
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); },35000);
+    try {
+      var data = await call('game',body,controller.signal);
+      if (!data.ok) {
+        if (data.invalid) return;
+        if (data.photoFailed && hand && action !== 'state') {
+          gamePending = false; renderTop();
+          gameText('取图失败，请重试','lose');
+          return;
+        }
+        throw new Error(data.error || '同步失败');
+      }
+      if (data.stale || action === 'state' || (action === 'swap' && data.event.kind === 'swap')) {
+        deal(data);
+        if (data.stale) toast('已同步最新一局，未重复扣款');
+      } else if (action === 'cashout' || action === 'swap') {
+        endRound(data);
+      } else await reveal(data);
+    } catch (err) {
+      hand = null; gamePending = false;
+      if (state) renderTop();
+      gameText(err.name === 'AbortError' || err instanceof TypeError ? '网络异常，请同步' : err.message);
+      $('gameRetry').hidden = false;
+    } finally {
+      clearTimeout(timeout);
+      guesses.forEach(function (b) { b.classList.remove('chosen'); });
+    }
+  }
+  guesses.forEach(function (b) {
+    b.onclick = function () {
+      if (b.disabled || gamePending) return;
+      b.classList.add('chosen'); gameRequest('play',b.dataset.choice);
+    };
+  });
+  $('swapCard').onclick = function () { gameRequest('swap'); };
+  $('take').onclick = function () { gameRequest('cashout'); };
+  $('gameRetry').onclick = function () { gameRequest(); };
+  $('newRound').onclick = function () {
+    if (hand.disabled) { setPage('48'); return; }
+    gameBet = hand.bets[0]; finished = false; hand = null;
+    $('finish').hidden = $('newRound').hidden = true;
+    $('chipRow').hidden = false;
+    $('pathCards').textContent = '';
+    $('hole').classList.remove('open');
+    pokerFace($('shown'), null); pokerFace($('hole'), null);
+    score({wins:0,multi:1});
+    gameRequest();
+  };
+  $('keepCard').onchange = function () { savePref('keep',this.checked); };
+  $('classic').onchange = function () {
+    if (!this.disabled) classicMode = this.checked;
+    gameControls();
+  };
+  var sheetButton = null, historyPage = null, historySeq = 0;
+  async function loadHistory() {
+    var seq = ++historySeq, box = $('recent'), more = $('moreGames');
+    more.hidden = false; more.disabled = true; more.textContent = '加载中…';
+    try {
+      var data = await call('game',{game:'hilo',action:'history',before:historyPage});
+      if (seq !== historySeq) return;
+      if (!data.ok) throw new Error(data.error);
+      data.history.forEach(function(r) {
+        var item = el('section','past-game');
+        var line = el('div','round-line', r.wins+' 连中');
+        line.appendChild(el('small','','本金 '+r.stake+' · '+factorText(r.multi)));
+        line.appendChild(el('b',r.paid ? '' : 'loss','领取 '+money(r.paid)));
+        var row = el('div','mini-row'); row.tabIndex = 0;
+        item.appendChild(line); item.appendChild(row);
+        box.appendChild(item); paintRow(row,r);
+      });
+      if (!box.childElementCount) box.textContent = '暂无已结算的对局';
+      historyPage = data.before;
+      more.hidden = !historyPage; more.textContent = '查看更多';
+    } catch (err) {
+      if (seq === historySeq) more.textContent = '加载失败，点此重试';
+    } finally {
+      if (seq === historySeq) more.disabled = false;
+    }
+  }
+  var hiloLimit = '—';
+  function setLimit() { var n = $('limitCoins'); if (n) n.textContent = hiloLimit; }
+  var SHEETS = {
+    rules: { title: 'Hi-Lo 玩法', items: function () { return [
+      '首次猜牌选择下注本金',
+      '每次在标准扑克牌（52张牌）中有放回地抽取下一张牌，A最小，K最大',
+      '根据上一张牌猜，下一张牌比它高、等或低（经典双选模式只有高或同、低或同），猜对根据倍率翻倍奖金，猜错全部清零',
+      '任意一轮都可选择领取或继续猜',
+      '根据两侧牌数（命中率）计算倍率（如猜高，则倍率为13/(13-x)），首轮倍率×0.99，即总返还率为99%，庄家优势为1%',
+      '每局上限<span id="limitCoins">—</span> 金币',
+      '<b>自选首牌</b>页面上方自选首牌，倍率不变',
+      '<b>经典双选</b>只有高或同、低或同两个选项，A和K仍可单猜同点',
+      '<b>保留首牌</b>下一局沿用本局首次下注时的牌'
+    ]; } },
+    sense: { title: '猜情愫玩法', items: function () {
+      var list = [
+        '本游戏为“掷大”模式，下注后下次在群里抽到的卡情愫大于下注金额判胜',
+        '48、地偶分别下注，结束后回到此界面领取或结束可进行下一轮游戏',
+        '群中抽卡许愿成功的情况情愫+10%，本游戏中不计入此附加情愫',
+        '倍率为99/(100-x)，庄家优势1%'
+      ];
+      if (senseData && senseData.bets) list.push('下注档位：' + senseData.bets.join(' / ') + ' 金币');
+      return list;
+    } },
+    pick: { title: '自选首牌' }, history: { title: '对局历史' }
+  };
+  function showSheet(kind,button) {
+    sheetButton = button;
+    var sheet = $('gameRules').querySelector('.game-rules');
+    sheet.classList.toggle('history',kind==='history');
+    $('pickOptions').hidden = kind !== 'pick';
+    $('infoOptions').hidden = !SHEETS[kind].items;
+    $('historyOptions').hidden = kind !== 'history';
+    $('rulesTitle').textContent = SHEETS[kind].title;
+    if (SHEETS[kind].items) {
+      var ol = $('infoOptions'); ol.textContent = '';
+      SHEETS[kind].items().forEach(function (html) { var li = el('li'); li.innerHTML = html; ol.appendChild(li); });
+      setLimit();
+    }
+    $('gameRules').hidden = false;
+    sheet.scrollTop = 0;
+    $('closeRules').focus({preventScroll:true});
+    if (kind === 'history') {
+      historyPage = null; $('recent').textContent = ''; loadHistory();
+    }
+  }
+  $('moreGames').onclick = loadHistory;
+  $('showHistory').onclick = function () { showSheet('history',this); };
+  $('showRules').onclick = function () { showSheet('rules',this); };
+  $('pick').onclick = function () { showSheet('pick',this); };
+  for (let rank=1; rank<=13; rank++) {
+    suits.forEach(function (suit,si) {
+      var btn = el('button',si%2 ? 'red-suit' : '',ranks[rank]+suit);
+      btn.onclick = function () { closeGameRules(); gameRequest('swap',4*(rank-1)+si); };
+      $('pickOptions').appendChild(btn);
+    });
+  }
+
+  function closeGameRules() {
+    historySeq++;
+    $('gameRules').hidden = true;
+    if (sheetButton) sheetButton.focus({preventScroll:true});
+  }
+  $('closeRules').onclick = closeGameRules;
+  $('gameRules').onclick = function (e) { if (e.target === this) closeGameRules(); };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('gameRules').hidden) closeGameRules();
+  });
+
+  /* ---------- 事件 ---------- */
+  // 部分 WebKit 内核仍会把双指手势交给页面处理。
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+  var searchTimer = null;
+  $('q').addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      query = $('q').value;
+      if (!searchTerms().length) renderBookTags();
+      renderBookCards();
+    }, 150);
+  });
+  function setNavOpen(open) {
+    $('navToggle').setAttribute('aria-expanded', String(open));
+    $('navShade').hidden = $('navList').hidden = !open;
+  }
+  function closeNav() {
+    setNavOpen(false);
+    $('navToggle').focus({ preventScroll: true });
+  }
+  $('navToggle').onclick = function () { setNavOpen($('navList').hidden); };
+  $('navShade').onclick = closeNav;
+  navItems.forEach(function (item) {
+    item.onclick = function () { closeNav(); setPage(item.dataset.page); };
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('navList').hidden) closeNav();
+  });
+  document.addEventListener('focusin', function (e) {
+    if (!$('navList').hidden && !$('nav').contains(e.target)) setNavOpen(false);
+  });
+  $('grpSub48').onclick = function () { setGroupKind('48'); };
+  $('grpSubIdol').onclick = function () { setGroupKind('idol'); };
+  $('mBag').onclick = function () { setMode('bag'); };
+  $('mBook').onclick = function () { setMode('book'); };
+  $('sortSense').onclick = function () {
+    if (idolBagSort === 'sense') return;
+    idolBagSort = 'sense'; renderBag();
+  };
+  $('sortMember').onclick = function () {
+    if (idolBagSort === 'member') return;
+    idolBagSort = 'member'; renderBag();
+  };
+  var touchX = null;                                         // 在滑块上左右滑动也可切换
+  $('mode').addEventListener('touchstart', function (e) { touchX = e.touches[0].clientX; });
+  $('mode').addEventListener('touchend', function (e) {
+    if (touchX === null) return;
+    var dx = e.changedTouches[0].clientX - touchX; touchX = null;
+    if (Math.abs(dx) <= 12) return;
+    if (e.cancelable) e.preventDefault();   // 滑动后不再触发起点按钮的点击
+    setMode(dx > 0 ? 'book' : 'bag');
+  });
+  $('mode').addEventListener('touchcancel', function () { touchX = null; });
+  $('subPeriod').onclick = function () { setSub('period'); };
+  $('subTeam').onclick = function () { setSub('team'); };
+
+  function clearSel() { selected.clear(); ghostSel = null; renderBody(); renderDock(); }
+  $('clear').onclick = clearSel;
+  $('selLow').onclick = function () {
+    bagItems().forEach(function (c) { if (c.sense < threshold() && !c.locked) selected.add(c.id); });
+    renderBody(); renderDock();
+  };
+  $('exch').onclick = function () {
+    if (busy) return; busy = true; renderTop();
+    call('entry', {}).then(function (d) {
+      busy = false;
+      if (d.ok) { applyState(d); toast('兑换成功，抽奖次数 +1'); } else { renderTop(); toast(d.error || '兑换失败'); }
+    }).catch(function () { busy = false; renderTop(); toast('网络错误'); });
+  };
+  $('redeem').onclick = function () {
+    if (busy || !selected.size) return;
+    if (!confirm('确认回收选中的 ' + selected.size + ' 张卡牌，回收价 ' + gainOf() + ' 金币？回收后卡牌将不再显示。')) return;
+    var kind = page;
+    busy = true; renderTop(); renderDock();
+    function refreshBooks() {
+      if (kind === 'idol') loadBook('idol');
+      else { books['48'] = null; if (mode === 'book') loadBook('48'); }
+    }
+    call('redeem', { kind: kind, ids: Array.from(selected) }).then(function (d) {
+      busy = false;
+      if (d.ok) {
+        selected.clear();
+        applyState(d);
+        refreshBooks();
+        toast('回收成功，获得 ' + d.gained + ' 金币');
+      } else {
+        renderTop(); renderDock(); toast(d.error || '兑换失败');
+        load(); refreshBooks();
+      }
+    }).catch(function () { busy = false; renderTop(); renderDock(); toast('网络错误'); });
+  };
+
+  function load() {
+    return call('state').then(function (d) {
+      if (!d.ok) { if (!d.invalid) showFatal(d.error); return; }
+      applyState(d);
+    }).catch(function () { toast('网络错误'); });
+  }
+  if (location.hash === '#market') page = 'market';    // 从求购详情页返回时直接回到市场
+  renderMain();
+  ensureData();
+  load().then(function () {
+    if (state && location.hash === '#sense' && (state.games || []).some(function (g) { return g.key === 'sense'; })) setPage('sense');
+  });
+})();
+</script>
+</body>
+</html>

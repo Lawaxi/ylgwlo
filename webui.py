@@ -88,7 +88,8 @@ class WebUI:
         self.up_recorder = up_recorder  # 每日 UP 记录（UpRecorder），可为 None
         self.notifier = notifier  # 机器人私聊通知（Notifier），可为 None
         self.tokens = TokenStore()
-        self.games = GameManager(db, self._game_portrait, disabled_games, hilo_bets, hilo_limit)
+        self.games = GameManager(db, self._game_portrait, disabled_games, hilo_bets, hilo_limit,
+                                 card_info=self._card_info)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._img_cache: Dict[str, Tuple[float, Optional[Tuple[bytes, str]]]] = {}

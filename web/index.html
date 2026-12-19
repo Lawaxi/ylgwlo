@@ -11,10 +11,13 @@
     --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
     --nav-tint: #e4efff; --nav-ink: #205ebe;
     --bar: #3b82f6;
-    --red: #e5484d;            /* 危险操作（下架等） */            /* 群排名的柱状条 */
+    --red: #d82f4c; --red-ink: #d82f4c;       /* 危险 / 未中 */
+    --green: #09835e; --green-ink: #09835e; --green-soft: #d1f8ea;   /* 猜中 / 领取 */
+    --win-bg: #e0faf2; --loss-bg: #ffe8ef; --r-btn: 12px;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; --nav-tint: #233751; --nav-ink: #97c2ff; }
+    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; --nav-tint: #233751; --nav-ink: #97c2ff;
+      --green-ink: #58e2b4; --red-ink: #ff93a5; --green-soft: #173a2f; --win-bg: var(--card); --loss-bg: var(--card); }
   }
   * { box-sizing: border-box; }
   html { width: 100%; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -153,7 +156,6 @@
     background: var(--accent); color: #fff; font-size: 14px; line-height: 22px; text-align: center;
   }
   .empty, .hint { text-align: center; color: var(--muted); padding: 40px 0; }
-  .c { background: var(--card); }
 
   /* 地偶：分类标签 */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
@@ -266,6 +268,56 @@
   .modal .dual .col { flex: 1; min-width: 0; }
   .modal .dual .lab { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
   .modal .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  /* 猜情愫 */
+  #sense { max-width:620px; margin:auto; font-variant-numeric:tabular-nums; }
+  #senseSwitch { width:100%; }
+  #senseSwitch button { display:flex; align-items:center; justify-content:center; gap:6px; }
+  #senseSwitch small { font-size:11px; line-height:1.6; padding:0 5px; color:var(--nav-ink); background:var(--nav-tint); border-radius:6px; }
+  #senseSwitch small.ready { background:var(--green-soft); color:var(--green-ink); }
+  #senseDirection { margin-top:10px; min-height:38px; gap:8px; background:transparent; }
+  #senseDirection button { padding:8px 6px; background:none; color:var(--muted); font-weight:600; }
+  #senseDirection button[aria-pressed=true] { color:var(--text); }
+  #senseDirection input { background:var(--muted); }
+  .sense-meter { text-align:center; padding:4px 4px 14px; }
+  .sense-meter label { font-size:13px; font-weight:600; color:var(--muted); }
+  .sense-point { display:flex; align-items:center; justify-content:center; gap:24px; margin:2px auto 6px; }
+  .sense-point output { font:bold 44px/1.25 Arial,sans-serif; letter-spacing:-1.5px; min-width:86px; color:var(--nav-ink); }
+  .sense-point button { font:22px/34px Arial,sans-serif; width:34px; padding:0; border-radius:50%; background:var(--bg); color:var(--text); }
+  .sense-scale { position:relative; height:40px; margin:0 13px; }
+  .sense-track { --left:var(--red); --right:var(--green); position:absolute; inset:15px 0; border-radius:10px; background:linear-gradient(90deg,var(--left) var(--cut),var(--right) var(--cut)); }
+  .sense-track.low { --left:var(--green); --right:var(--red); }
+  #senseRange { position:absolute; appearance:none; -webkit-appearance:none; inset:0 auto auto -13px; width:calc(100% + 26px); height:40px; margin:0; background:transparent; cursor:pointer; touch-action:pan-y; }
+  #senseRange::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:26px; border:5px solid white; border-radius:50%; background:var(--accent); box-shadow:0 1px 7px #12387661; }
+  #senseRange::-moz-range-thumb { width:16px; height:16px; border:5px solid white; border-radius:50%; background:var(--accent); box-shadow:0 1px 7px #12387661; }
+  #senseRange:disabled { opacity:1; cursor:default; }
+  .sense-ticks { margin:0 7px; display:flex; justify-content:space-between; color:var(--muted); font:12px/1.3 Arial,sans-serif; }
+  .sense-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); text-align:center; padding:12px 0; border-radius:12px; background:var(--bg); font-size:12px; color:var(--muted); }
+  .sense-stats div + div { border-left:1px solid var(--line); }
+  .sense-stats b { display:block; font:700 clamp(16px,4.5vw,19px)/1.3 Arial,sans-serif; color:var(--text); margin-top:3px; }
+  #sensePrize { color:var(--nav-ink); }
+  #senseChipRow { margin:16px 0 12px; }
+  #senseAction { width:100%; min-height:49px; font-size:16px; font-weight:700; border-radius:var(--r-btn); }
+  #senseAction.cashout { background:var(--green); }
+  #senseAction.ended { background:var(--red); }
+  #senseAction.wait { background:var(--nav-tint); color:var(--nav-ink); opacity:1; }
+  #senseNote { overflow-wrap:anywhere; text-align:center; line-height:1.6; font-size:12px; color:var(--muted); margin:9px 0 14px; }
+  .sense-log { border-top:1px solid var(--line); padding:14px 0 4px; --mini:clamp(48px,calc(20vw - 22px),60px); }
+  .sense-log h3 { font-size:15px; margin:0 0 12px; }
+  #senseHistory { display:grid; grid-template-columns:repeat(auto-fill,var(--mini)); gap:14px 8px; justify-content:space-between; }
+  #senseHistory .mini { margin:0; }
+  .sense-target { display:block; text-align:center; font-size:13px; font-weight:bold; line-height:20px; background:var(--nav-tint); color:var(--nav-ink); margin-bottom:4px; }
+  #senseHistory .tiny { overflow:hidden; border-radius:6px; box-shadow:0 1px 4px #1a325c38; background:var(--bg); }
+  #senseHistory img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; display:block; }
+  .sense-value { position:absolute; top:0; left:0; font:700 12px/18px Arial,sans-serif; color:#16213a; padding:0 3px; background:white; border-radius:0 0 5px 0; }
+  .sense-kind { position:absolute; bottom:0; right:0; background:#14223dc9; color:white; font-size:10px; padding:0 4px; border-radius:4px 0 0; }
+  #senseHistory .factor { margin-top:4px; font-size:clamp(11px,3vw,12px); letter-spacing:-.2px; }
+  #senseMore { width:100%; background:var(--bg); color:var(--nav-ink); margin-top:14px; }
+  #senseEmpty { color:var(--muted); font-size:13px; margin:16px auto; text-align:center; }
+  @media (prefers-reduced-motion:no-preference) {
+    #senseRefresh:disabled svg { animation:sense-spin 1s linear infinite; }
+    @keyframes sense-spin { to { transform:rotate(360deg); } }
+  }
+  #senseHistory .sense-missing { display:flex; align-items:center; justify-content:center; height:100%; padding:15px 2px 12px; overflow:hidden; text-align:center; overflow-wrap:anywhere; font-size:11px; line-height:1.25; }
   /* Hi-Lo 只占用固定的面板高度，翻牌、提示与本局牌列均在预留区域更新。 */
   body.playing { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
   .panel.playing {
@@ -316,14 +368,14 @@
     display: flex; align-items: center; justify-content: center; gap: 7px; line-height: 1.25;
     font-size:13px; color:var(--muted); text-align:center;
   }
-  .verdict.win { color:#09835e; }
-  .verdict.lose { color:var(--red); }
+  .verdict.win { color:var(--green-ink); }
+  .verdict.lose { color:var(--red-ink); }
   #gameRetry { padding:4px 10px; font-size:12px; }
   .game-tools, .scoreboard, .chip-row, .trail, .take, .round-line, .prefs, .prefs label, .game-tools button { display:flex; align-items:center; }
   .game-tools { gap:3px; }
   .game-tools button { gap:4px; color:var(--nav-ink); font-size:13px; padding:7px; background:none; }
   .game-tools .icon { width:16px; height:16px; color:inherit; }
-  .prefs { gap:20px; justify-content:center; font-size:13px; color:var(--text); background:var(--bg); border-radius:10px; }
+  .prefs { gap:20px; justify-content:center; font-size:13px; color:var(--text); background:var(--bg); border-radius:12px; }
   .prefs label { gap:7px; cursor:pointer; height:100%; }
   .prefs input { appearance:none; -webkit-appearance:none; width:31px; height:18px; background:var(--gray); border-radius:15px; margin:0; padding:2px; cursor:pointer; }
   .prefs input::before { content:""; display:block; width:14px; height:14px; border-radius:50%; background:white; box-shadow:0 1px 3px #13285033; transition:transform .15s; }
@@ -343,13 +395,13 @@
   .mini .tiny { position:relative; width:100%; aspect-ratio:5/7; }
   .mini .poker-side { border:2px solid #fff; border-radius:5px; box-shadow:0 1px 4px #1a325c45; }
   .mini .corner { min-width:13px; padding:1px 1px 2px; font-size:11px; border-radius:0 0 4px 0; }
-  .mini .factor { display:block; margin-top:5px; border-radius:0; text-align:center; font:700 12px/20px Arial,sans-serif; background:#09835e; color:#fff; }
-  .mini .factor.loss { background:#d82f4c; }
+  .mini .factor { display:block; margin-top:5px; border-radius:0; text-align:center; font:700 12px/20px Arial,sans-serif; background:var(--green); color:#fff; }
+  .mini .factor.loss { background:var(--red); }
   .mini .factor.neutral { background:var(--line); color:var(--text); font-weight:500; }
   .guesses { display:flex; gap:8px; }
   .guess {
     flex:1; min-width:0; padding:4px 1px; display:flex; flex-direction:column; align-items:center; justify-content:center;
-    border-radius:13px; gap:4px; line-height:1.2; font-size:13px; color:white; background:linear-gradient(150deg,#089e83,#087762);
+    border-radius:var(--r-btn); gap:4px; line-height:1.2; font-size:13px; color:white; background:linear-gradient(150deg,#089e83,#087762);
     box-shadow:inset 0 1px 0 #ffffff40,0 2px 0 #055549;
   }
   #guessSame { background:linear-gradient(150deg,#687699,#43547a); box-shadow:0 2px #364465; }
@@ -361,23 +413,23 @@
   .poker-front .photo-retry { position:absolute; inset:0; z-index:1; background:var(--nav-tint); color:var(--nav-ink); font-size:12px; padding:0; }
   .chip-row { gap:9px; font-size:14px; font-weight:600; }
   .chip-row img { width:20px; height:20px; vertical-align:-4px; }
-  #gameBets { flex:1; display:flex; gap:6px; }
-  #gameBets button { flex:1; min-width:0; padding:8px 0; font-size:16px; font-weight:700; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:11px; }
-  #gameBets button[aria-pressed="true"] { border-color:var(--accent); background:var(--nav-tint); color:var(--nav-ink); }
+  .bets { flex:1; display:flex; gap:6px; }
+  .bets button { flex:1; min-width:0; padding:8px 0; font-size:16px; font-weight:700; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:var(--r-btn); }
+  .bets button[aria-pressed="true"] { border-color:var(--accent); background:var(--nav-tint); color:var(--nav-ink); }
   .bottom { display:grid; min-height:0; }
-  .take { width:100%; justify-content:center; gap:14px; border-radius:13px; color:#492800; font-weight:750; background:linear-gradient(107deg,#f5b950,#ffdf80 45%,#ffd064 81%,#ffbd4a); box-shadow:inset 0 1px 0 #fff2ba,0 3px 0 #ce8625; font-size:16px; padding:4px 6px; }
+  .take { width:100%; justify-content:center; gap:14px; border-radius:var(--r-btn); color:#492800; font-weight:700; background:linear-gradient(107deg,#f5b950,#ffdf80 45%,#ffd064 81%,#ffbd4a); box-shadow:inset 0 1px 0 #fff2ba,0 3px 0 #ce8625; font-size:16px; padding:4px 6px; }
   .round-line { justify-content:space-between; font-size:13px; padding:4px 0; font-variant-numeric:tabular-nums; }
   .round-line small { color:var(--muted); font-size:12px; }
-  .round-line b { color:#0d966e; }
-  .round-line b.loss { color:var(--red); }
+  .round-line b { color:var(--green-ink); }
+  .round-line b.loss { color:var(--red-ink); }
   .past-game { padding:8px 0; border-top:1px solid var(--line); }
-  .finish { position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center;
-    background:radial-gradient(ellipse at center,#e0faf2,var(--card) 83%); color:#007557; }
-  .finish.lost { background:radial-gradient(ellipse at center,#ffe8ef,var(--card) 83%); color:#c22d46; }
-  .finish strong { font-size:clamp(29px,9vw,44px); font-weight:850; line-height:1.45; }
-  .finish span { font-size:15px; font-weight:bold; }
-  .finish small { font-size:13px; color:#46566a; }
-  #newRound { background:var(--accent); font-size:16px; font-weight:600; border-radius:12px; }
+  .round-result { position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center;
+    background:radial-gradient(ellipse at center,var(--win-bg),var(--card) 83%); color:var(--green-ink); }
+  .round-result.lost { background:radial-gradient(ellipse at center,var(--loss-bg),var(--card) 83%); color:var(--red-ink); }
+  .round-result strong { font-size:clamp(29px,9vw,44px); font-weight:850; line-height:1.45; }
+  .round-result span { font-size:15px; font-weight:bold; }
+  .round-result small { font-size:13px; color:var(--text); }
+  #newRound { background:var(--accent); min-height:49px; font-size:16px; font-weight:700; border-radius:var(--r-btn); }
   #burst { position:absolute; inset:0; z-index:5; pointer-events:none; overflow:hidden; }
   .spark { position:absolute; top:50%; left:50%; width:6px; height:9px; border-radius:2px; background:var(--spark); animation:scatter .85s cubic-bezier(.16,.7,.36,1) forwards; }
   .flying-coin { position:fixed; width:22px; height:22px; pointer-events:none; z-index:1500; animation:fly .68s ease-in both; }
@@ -395,12 +447,6 @@
   #pickOptions .red-suit { color:var(--red); }
   #gameRetry { white-space:nowrap; background:var(--nav-tint); color:var(--nav-ink); }
   .guess:disabled { opacity:.52; }
-  @media (prefers-color-scheme: dark) {
-    .round-line b, .finish, .verdict.win { color:#58e2b4; }
-    .round-line b.loss, .finish.lost, .verdict.lose { color:#ff93a5; }
-    .finish, .finish.lost { background:var(--card); }
-    .finish small { color:var(--text); }
-  }
   @media (max-height: 700px) {
     .hilo { gap:6px; grid-template-rows:32px minmax(0,1fr) 106px 56px 42px; --mini:49px; }
     .felt { grid-template-rows:32px minmax(0,1fr) 26px; }
@@ -430,8 +476,8 @@
     .verdict.win, .bump { animation:paid .44s ease-out; }
     .felt.paid { animation:table-glow .86s ease-out; }
     .felt.miss .deal { animation:miss .38s ease-out; }
-    .finish { animation:veil .32s both; }
-    .finish strong { animation:paid .44s ease-out; }
+    .round-result { animation:veil .32s both; }
+    .round-result strong { animation:paid .44s ease-out; }
     .dealing .deal .poker { animation:deal-in .28s ease-out; }
     .dealing #hole { animation-name:deal-back; }
   }
@@ -458,6 +504,7 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <g id="iconCards"><rect x="7" y="3" width="13" height="17" rx="2"/><path d="M4 6 2.5 18a2 2 0 0 0 1.8 2.2L12 22M13.5 7.5l3 4-3 4-3-4z"/></g>
+      <g id="iconSense"><path d="M12 21C9 18.7 2 13.6 2 8a5.4 5.4 0 0 1 10-2.6A5.4 5.4 0 0 1 22 8c0 5.6-7 10.7-10 13Z"/><path d="M5.6 11.5H9L11 8l2.3 6.2 1.8-3.4H18"/></g>
       <g id="iconHiLo"><path d="M8.5 18.5 6 19.2a2 2 0 0 1-2.4-1.5L1.4 6.8a2 2 0 0 1 1.5-2.4l7.3-1.6A2 2 0 0 1 12.6 4l.4 1.4"/><g transform="rotate(10 15 13)"><rect x="8.8" y="5.3" width="12.6" height="16.5" rx="2"/><path fill="currentColor" stroke="none" d="m15.1 8.5 3.7 5-3.7 5-3.7-5z"/></g></g>
       <g id="iconMarket"><path d="M4 11v9h16v-9M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 8ZM9 20v-6h6v6"/></g>
       <g id="iconGroup"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v1a6 6 0 0 0 5 6m11-7h4v1a6 6 0 0 1-5 6M12 14v5m-5 2h10m-8 0 1-2h4l1 2"/></g>
@@ -499,6 +546,7 @@
         <hr id="gameDivider" hidden>
         <div id="gameMenu" role="group" aria-labelledby="navGames" hidden>
           <div class="nav-heading" id="navGames">游戏</div>
+          <button data-page="sense"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconSense"/></svg>猜情愫</button>
           <button data-page="hilo"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconHiLo"/></svg>Hi-Lo</button>
         </div>
       </div>
@@ -509,10 +557,14 @@
   <div class="panel" id="panel">
     <div class="panel-head">
       <h2 id="pageTitle" aria-live="polite"></h2>
+      <div class="game-tools" id="senseTools" hidden>
+        <button id="senseRefresh"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M4 9a8.4 8.4 0 0 1 16 1M20 15a8.4 8.4 0 0 1-16-1"/></svg>刷新</button>
+        <button id="senseHelp" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.85c-1 .4-1 1-1 2M12 17h.01"/></svg>玩法</button>
+      </div>
       <div class="game-tools" id="gameTools" hidden>
         <button id="pick" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="m9 12 2 2 4-4"/></svg>自选首牌</button>
         <button id="showHistory"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.4 10A9 9 0 1 1 5 18M12 7v5l3 2"/></svg>历史</button>
-        <button class="help-link" id="showRules">
+        <button id="showRules">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.85c-1 .4-1 1-1 2M12 17h.01"/></svg>玩法
         </button>
       </div>
@@ -527,6 +579,48 @@
         <button id="grpSubIdol">地偶</button>
       </div>
     </div>
+    <section id="sense" hidden aria-label="猜情愫">
+      <div class="switch" id="senseSwitch" role="group" aria-label="竞猜卡池">
+        <span class="thumb"></span>
+        <button data-kind="48">48<small hidden></small></button>
+        <button data-kind="idol">地偶<small hidden></small></button>
+      </div>
+      <div class="prefs" id="senseDirection" role="group" aria-label="竞猜方向">
+        <button id="senseLow" aria-pressed="false" disabled>猜小</button>
+        <input type="checkbox" role="switch" id="senseHighMode" aria-label="猜大" autocomplete="off" checked disabled>
+        <button id="senseHigh" aria-pressed="true" disabled>猜大</button>
+      </div>
+      <div class="sense-meter">
+        <label for="senseRange">下一张卡的情愫</label>
+        <div class="sense-point">
+          <button id="senseMinus" aria-label="门槛减一">−</button>
+          <output id="senseTarget" for="senseRange">&gt;2</output>
+          <button id="sensePlus" aria-label="门槛加一">+</button>
+        </div>
+        <div class="sense-scale">
+          <div class="sense-track" id="senseTrack"></div>
+          <input type="range" id="senseRange" min="2" max="100" value="2" step="1" disabled>
+        </div>
+        <div class="sense-ticks" id="senseTicks" aria-hidden="true"><span>2</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+      </div>
+      <div class="sense-stats">
+        <div>预计命中率<b id="senseChance">—</b></div>
+        <div>倍率<b id="senseMulti">—</b></div>
+        <div>猜中返还<b id="sensePrize">—</b></div>
+      </div>
+      <div class="chip-row" id="senseChipRow">
+        <span><img src="../static/primogem.webp" alt="金币"> 下注</span>
+        <div class="bets" id="senseBets" role="group" aria-label="选择下注本金"></div>
+      </div>
+      <button id="senseAction" disabled>同步中…</button>
+      <p id="senseNote" role="status"></p>
+      <div class="sense-log">
+        <h3>竞猜记录</h3>
+        <div id="senseHistory"></div>
+        <p id="senseEmpty" hidden>暂无竞猜记录</p>
+        <button id="senseMore" hidden>查看更多</button>
+      </div>
+    </section>
     <section id="hilo" class="hilo" hidden aria-label="Hi-Lo 牌桌">
       <div class="prefs">
         <label>经典双选<input type="checkbox" role="switch" id="classic" autocomplete="off" disabled></label>
@@ -539,7 +633,7 @@
           <button id="swapCard" disabled>↻ 换牌</button>
         </div>
         <div id="burst" aria-hidden="true"></div>
-        <div class="finish" id="finish" role="status" hidden>
+        <div class="round-result" id="finish" role="status" hidden>
           <span id="finishTitle"></span><strong id="finishAmount"></strong>
           <small id="finishDetail"></small>
         </div>
@@ -581,7 +675,7 @@
       <div class="bottom">
         <div class="chip-row" id="chipRow">
           <span><img src="../static/primogem.webp" alt="金币"> 下注</span>
-          <div id="gameBets" role="group" aria-label="选择下注本金"></div>
+          <div class="bets" id="gameBets" role="group" aria-label="选择下注本金"></div>
         </div>
         <button class="take" id="take" hidden><span id="takeValue"></span></button>
         <button id="newRound" hidden>下一局</button>
@@ -664,17 +758,7 @@
       <button id="closeRules" aria-label="关闭">×</button>
     </div>
     <div id="pickOptions" hidden></div>
-    <ol id="infoOptions">
-      <li>首次猜牌选择下注本金</li>
-      <li>每次在标准扑克牌（52张牌）中有放回地抽取下一张牌，A最小，K最大</li>
-      <li>根据上一张牌猜，下一张牌比它高、等或低（经典双选模式只有高或同、低或同），猜对根据倍率翻倍奖金，猜错全部清零</li>
-      <li>任意一轮都可选择领取或继续猜</li>
-      <li>根据两侧牌数（命中率）计算倍率（如猜高，则倍率为13/(13-x)），首轮倍率×0.99，即总返还率为99%，庄家优势为1%</li>
-      <li>每局上限<span id="limitCoins">—</span> 金币</li>
-      <li><b>自选首牌</b>页面上方自选首牌，倍率不变</li>
-      <li><b>经典双选</b>只有高或同、低或同两个选项，A和K仍可单猜同点</li>
-      <li><b>保留首牌</b>下一局沿用本局首次下注时的牌</li>
-    </ol>
+    <ol id="infoOptions" hidden></ol>
     <div id="historyOptions" hidden>
       <div id="recent"></div>
       <button id="moreGames" hidden>查看更多</button>
@@ -692,7 +776,7 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var navItems = $('navList').querySelectorAll('button[data-page]');
-  var page = '48';                                  // 当前页：'48' | 'idol' | 'market' | 'group' | 'hilo'
+  var page = '48';                                  // 当前页：'48' | 'idol' | 'market' | 'group' | 'sense' | 'hilo'
   var mode = 'bag';                                 // 背包 / 图鉴：全局一个，切换 48 / 地偶页签时不变（bag 背包 / book 图鉴）
   var idolBagSort = 'sense';                        // 地偶背包：sense 情愫排序 / member 成员排序
   var sub48 = 'period';                             // 48 图鉴的分类方式：'period' 按期数 / 'team' 按团
@@ -1044,7 +1128,7 @@
   }
 
   /* ---------- 总渲染 ---------- */
-  function renderBody() { if (page === 'hilo') return; if (page === 'market') renderMarket(); else if (page === 'group') renderGroup(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
+  function renderBody() { if (page === 'hilo' || page === 'sense') return; if (page === 'market') renderMarket(); else if (page === 'group') renderGroup(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
   function renderDock() {
     var hasSel = selected.size > 0, hasGhost = !!ghostSel;
     $('gain').textContent = gainOf();
@@ -1064,6 +1148,7 @@
     $('entries').textContent = state.entries;
     $('cost').textContent = state.entry_cost;
     $('exch').disabled = busy || gamePending || parseFloat(state.coins) < state.entry_cost;
+    if (page === 'sense') senseControls();
     if (page === 'hilo') gameControls();
   }
   function renderSwitch(id, right) {
@@ -1097,7 +1182,8 @@
     document.body.classList.toggle('playing', playing);
     $('panel').classList.toggle('playing', playing);
     $('gameTools').hidden = !playing;
-    $('banners').hidden = playing;
+    $('senseTools').hidden = $('sense').hidden = page !== 'sense';
+    $('banners').hidden = playing || page === 'sense';
     $('hilo').hidden = !playing;
     $('market').hidden = page !== 'market';
     $('group').hidden = page !== 'group';
@@ -1156,7 +1242,7 @@
   }
   function setPage(p) {
     if (p === page) return;
-    if (gamePending || (p === 'hilo' && busy)) { toast('正在处理，请稍候'); return; }
+    if (gamePending || ((p === 'hilo' || p === 'sense') && busy)) { toast('正在处理，请稍候'); return; }
     if (p === 'hilo') {
       hand = null; finished = false; classicMode = false;
       $('finish').hidden = $('take').hidden = $('newRound').hidden = true;
@@ -1167,9 +1253,15 @@
       score({wins:0,multi:1});
       pokerFace($('hole'), null); pokerFace($('shown'), null);
     }
+    if (p === 'sense' || location.hash === '#sense') {
+      history.replaceState(null, '', location.pathname + location.search + (p === 'sense' ? '#sense' : ''));
+    }
     page = p; resetView();
     window.scrollTo(0, 0);
     renderMain(); ensureData();
+    if (p === 'sense') {
+      senseData = null; senseLog(); senseRequest('state');
+    }
     if (p === 'hilo') gameRequest();
   }
   function setMode(m) {
@@ -1418,6 +1510,203 @@
     });
   }
 
+  /* ---------- 游戏 / 猜情愫 ---------- */
+  var senseData = null, senseKind = '48', senseError = '';
+  var senseTotal = 101;
+  var senseDraft = { '48': {side:'high',target:2,stake:10}, idol: {side:'high',target:2,stake:10} };
+  function senseCondition(t) { return (t.side === 'low' ? '<' : '>') + t.target; }
+  function senseLabel(k) { return k === 'idol' ? '地偶' : '48'; }
+  function senseTime(sec) {
+    return new Date(sec * 1000).toLocaleString('zh-CN', {hour12:false});
+  }
+  function senseCard(t) {
+    var c = t.card, kind = senseLabel(t.kind);
+    var tile = el('figure','mini');
+    tile.title = kind + ' · ' + c.name + ' · 情愫 ' + c.sense + '\n下注 ' + t.stake + ' · ' + senseTime(t.placed) + '\n抽卡 ' + senseTime(c.drawn);
+    tile.appendChild(el('div','sense-target',senseCondition(t)));
+    var face = el('div','tiny'), img = el('img');
+    img.alt = c.name; img.loading = 'lazy'; img.draggable = false;
+    face.append(img, el('b','sense-value',c.sense), el('span','sense-kind',kind));
+    img.onerror = function () { img.replaceWith(el('span','sense-missing',c.name || c.wid)); };
+    var src = t.kind === 'idol' ? c.img : '../img/' + encodeURIComponent(c.wid);
+    if (src) img.src = src; else img.onerror();
+    tile.append(face, el('figcaption','factor' + (t.paid ? '' : ' loss'), (t.net >= 0 ? '+' : '') + money(t.net)));
+    return tile;
+  }
+  function senseLog() {
+    var log = $('senseHistory'); log.textContent = '';
+    if (senseData) {
+      // 已开出但尚未领取或结束的记录也显示，结算后由服务端流水接替。
+      Object.values(senseData.tickets).filter(function (t) { return t.card; })
+        .sort(function (a,b) { return b.card.drawn - a.card.drawn; })
+        .concat(senseData.history).forEach(function (t) { log.appendChild(senseCard(t)); });
+    }
+    $('senseEmpty').hidden = !senseData || !!log.childElementCount;
+    $('senseMore').hidden = !senseData || !senseData.before;
+  }
+  function senseControls() {
+    var d = senseData, k = senseKind, t = d && d.tickets[k], draft = senseDraft[k];
+    var locked = busy || gamePending, offline = !d || d.disabled || !d.available.includes(k);
+    var blocked = locked || offline || !!t;
+    renderSwitch('senseSwitch', k === 'idol');
+    $('senseSwitch').querySelectorAll('button').forEach(function (b) {
+      var entry = d && d.tickets[b.dataset.kind], tag = b.querySelector('small');
+      tag.hidden = !entry;
+      if (entry) {
+        tag.textContent = !entry.card ? '待抽' : entry.paid ? '待领' : '未中';
+        tag.classList.toggle('ready', !!entry.paid);
+      }
+      b.disabled = locked;
+    });
+    $('senseRefresh').disabled = $('senseMore').disabled = locked;
+    $('senseHighMode').disabled = $('senseLow').disabled = $('senseHigh').disabled = blocked;
+    $('senseRange').disabled = blocked;
+    renderSenseQuote(t || draft);
+    var stake = (t || draft).stake;
+    var bets = $('senseBets'), values = d ? d.bets : [];
+    if (bets.dataset.list !== values.join(',')) {
+      bets.dataset.list = values.join(',');
+      bets.textContent = '';
+      values.forEach(function (n) {
+        var b = el('button','',String(n)); b.dataset.bet = n;
+        b.onclick = function () { senseDraft[senseKind].stake = n; senseControls(); };
+        bets.appendChild(b);
+      });
+    }
+    Array.from(bets.children).forEach(function (b) {
+      b.disabled = blocked; b.setAttribute('aria-pressed',String(+b.dataset.bet === stake));
+    });
+    var action = $('senseAction'), note = $('senseNote');
+    action.className = ''; action.disabled = locked; note.textContent = '';
+    if (!d) {
+      action.textContent = gamePending ? '同步中…' : '重新同步';
+      note.textContent = senseError;
+    } else if (t) {
+      if (!t.card) {
+        action.className = 'wait'; action.disabled = true;
+        action.textContent = '已下注，等待抽卡';
+      } else {
+        action.className = t.paid ? 'cashout' : 'ended';
+        action.textContent = t.paid ? '领取奖励 · ' + money(t.paid) : '结束';
+        note.textContent = t.card.name + ' · 情愫 ' + t.card.sense + ' · ' + (t.paid ? '猜中' : '未猜中');
+      }
+    } else {
+      var short = parseFloat(state.coins) < stake;
+      action.disabled = blocked || short;
+      action.textContent = offline ? '暂不可下注' : short ? '金币不足' : '下注 ' + stake + ' 金币';
+    }
+  }
+  // 拖动时只更新报价与滑块，不重绘卡池、注额和操作按钮。
+  function renderSenseQuote(q) {
+    var low = q.side === 'low', target = q.target, range = $('senseRange');
+    // 旧注没有 total，仍按 100 点的原报价展示，实际返还以保存的 prize 为准。
+    var total = q.total ?? (q.prize == null ? senseTotal : 100);
+    var hits = low ? target - 1 : total - target;
+    var prize = q.prize ?? Math.floor(q.stake * 10 * 99 * total / (100 * hits));
+    $('senseHighMode').checked = !low;
+    $('senseLow').setAttribute('aria-pressed',String(low));
+    $('senseHigh').setAttribute('aria-pressed',String(!low));
+    $('senseTarget').textContent = senseCondition(q);
+    // 旧版可能留有 >1 的未结算竞猜，仅在锁定状态还原原刻度。
+    var min = target === 1 ? '1' : '2', max = String(total - 1);
+    if (range.max !== max) {
+      range.max = max;
+      $('senseTicks').lastElementChild.textContent = max;
+    }
+    if (range.min !== min) {
+      range.min = min;
+      $('senseTicks').firstElementChild.textContent = min;
+    }
+    if (range.valueAsNumber !== target) range.value = target;
+    range.setAttribute('aria-valuetext',(low ? '低于 ' : '高于 ') + target);
+    $('senseMinus').disabled = range.disabled || target <= 2;
+    $('sensePlus').disabled = range.disabled || target >= total - 1;
+    var track = $('senseTrack');
+    track.classList.toggle('low',low);
+    track.style.setProperty('--cut', ((target - range.min) / (range.max - range.min) * 100) + '%');
+    $('senseChance').textContent = Number((100 * hits / total).toFixed(2)) + '%';
+    $('senseMulti').textContent = Number((99 * total / (100 * hits)).toFixed(4)) + '×';
+    $('sensePrize').textContent = money(prize);
+  }
+  function setSenseSide(side) {
+    var q = senseDraft[senseKind];
+    if ($('senseHighMode').disabled || q.side === side) return;
+    // 切换方向保持同样的可命中点数，例如 >80 与 <22 都有 21 种。
+    q.side = side;
+    q.target = senseTotal + 1 - q.target;
+    renderSenseQuote(q);
+  }
+  $('senseHighMode').onchange = function () { setSenseSide(this.checked ? 'high' : 'low'); };
+  $('senseLow').onclick = function () { setSenseSide('low'); };
+  $('senseHigh').onclick = function () { setSenseSide('high'); };
+  function setSenseTarget(n) {
+    if ($('senseRange').disabled) return;
+    var q = senseDraft[senseKind];
+    q.target = Math.max(2,Math.min(senseTotal - 1,n));
+    renderSenseQuote(q);
+  }
+  $('senseRange').oninput = function () { setSenseTarget(+this.value); };
+  $('senseMinus').onclick = function () { setSenseTarget(+$('senseRange').value - 1); };
+  $('sensePlus').onclick = function () { setSenseTarget(+$('senseRange').value + 1); };
+  $('senseSwitch').querySelectorAll('button').forEach(function (b) {
+    b.onclick = function () { senseKind = b.dataset.kind; senseControls(); };
+  });
+  $('senseHelp').onclick = function () { showSheet('sense', this); };
+  $('senseRefresh').onclick = function () { senseRequest('state',true); };
+  $('senseMore').onclick = function () { senseRequest('history'); };
+  $('senseAction').onclick = function () {
+    if (!senseData) return senseRequest('state');
+    var t = senseData.tickets[senseKind];
+    if (!t) return senseRequest('play');
+    if (t.card) senseRequest(t.paid ? 'cashout' : 'finish');
+  };
+  async function senseRequest(action, manual) {
+    if (page !== 'sense' || busy || gamePending) return;
+    var k = senseKind, body = {game:'sense', action:action};
+    if (action === 'history') body.before = senseData.before;
+    else if (action !== 'state') {
+      body.kind = k; body.round = senseData.round;
+      if (action === 'play') {
+        var draft = senseDraft[k];
+        body.side = draft.side; body.target = draft.target; body.bet = draft.stake;
+      }
+    }
+    gamePending = true; senseError = ''; renderTop();
+    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); },15000);
+    try {
+      var data = await call('game',body,controller.signal);
+      if (!data.ok) throw new Error(data.error || '同步失败');
+      if (action === 'history') {
+        senseData.history.push(...data.history);
+        senseData.before = data.before;
+      } else {
+        var entering = !senseData;
+        senseData = data; state.coins = data.coins;
+        if (entering) {
+          var active = Object.keys(data.tickets);
+          senseKind = active.find(function (key) { return data.tickets[key].card; }) ||
+                      active[0] || (data.available.includes(k) ? k : data.available[0]) || '48';
+        }
+        Object.keys(senseDraft).forEach(function (key) {
+          var t = data.tickets[key];
+          if (t) senseDraft[key] = {side:t.side || 'high', target:Math.max(2,t.target), stake:t.stake};
+          if (!data.bets.includes(senseDraft[key].stake)) senseDraft[key].stake = data.bets[0];
+        });
+        if (data.stale) toast('竞猜已更新，请核对当前状态');
+        else if (data.event) toast(data.event.paid ? '已领取 ' + money(data.event.paid) + ' 金币' : '本局已结束');
+        else if (action === 'play') toast(senseLabel(k) + ' 下注成功');
+        else if (manual) toast('已刷新两个卡池');
+      }
+      senseLog();
+    } catch (err) {
+      senseError = err.name === 'AbortError' || err.name === 'TypeError' ? '网络异常，请重新同步' : err.message;
+      if (action !== 'history') { senseData = null; senseLog(); }
+      toast(senseError);
+    } finally {
+      clearTimeout(timer); gamePending = false; renderTop();
+    }
+  }
+
   /* ---------- 游戏 / Hi-Lo ---------- */
   var hand = null, gameBet = null, gamePending = false;
   var ranks = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
@@ -1562,7 +1851,7 @@
     $('swapCard').disabled = v.skips >= 52 || hand.disabled;
     $('swapCard').textContent = '↻ 跳过 '+(52-v.skips);
     $('swapCard').setAttribute('aria-label','跳过本张，剩余 '+(52-v.skips)+' 次');
-    $('limitCoins').textContent = v.limit;
+    hiloLimit = v.limit; setLimit();
     var canGuess = false;
     guesses.forEach(function (btn,i) {
       var side = keys[i], offer = q[side];
@@ -1606,7 +1895,7 @@
   function endRound(data) {
     var ev = data.event, lost = ev.kind === 'loss';
     hand = data; finished = true; trail(ev);
-    $('finish').className = lost ? 'finish lost' : 'finish';
+    $('finish').className = lost ? 'round-result lost' : 'round-result';
     $('finishTitle').textContent = lost ? '本局结束' : ev.kind === 'auto' ? '已自动领取' : '已领取';
     $('finishAmount').textContent = lost ? '×0' : money(ev.paid)+' 金币';
     $('finishDetail').textContent = '本金 '+ev.stake+'  ·  连中 '+ev.wins+' 张'+(lost ? '' : '  ·  '+factorText(ev.multi));
@@ -1732,14 +2021,47 @@
       if (seq === historySeq) more.disabled = false;
     }
   }
+  var hiloLimit = '—';
+  function setLimit() { var n = $('limitCoins'); if (n) n.textContent = hiloLimit; }
+  var SHEETS = {
+    rules: { title: 'Hi-Lo 玩法', items: function () { return [
+      '首次猜牌选择下注本金',
+      '每次在标准扑克牌（52张牌）中有放回地抽取下一张牌，A最小，K最大',
+      '根据上一张牌猜，下一张牌比它高、等或低（经典双选模式只有高或同、低或同），猜对根据倍率翻倍奖金，猜错全部清零',
+      '任意一轮都可选择领取或继续猜',
+      '根据两侧牌数（命中率）计算倍率（如猜高，则倍率为13/(13-x)），首轮倍率×0.99，即总返还率为99%，庄家优势为1%',
+      '每局上限<span id="limitCoins">—</span> 金币',
+      '<b>自选首牌</b> 页面上方自选首牌，倍率不变',
+      '<b>经典双选</b> 只有高或同、低或同两个选项，A和K仍可单猜同点',
+      '<b>保留首牌</b> 下一局沿用本局首次下注时的牌'
+    ]; } },
+    sense: { title: '猜情愫玩法', items: function () {
+      var list = [
+                  '本游戏配合群中抽卡进行，玩法为猜下次抽到卡的情愫值',
+        '猜小模式中，下次抽到的卡情愫小于（不包括等于）下注情愫判胜；猜大模式中，下次抽到的卡情愫大于下注情愫判胜',
+        '48、地偶分别下注，结束后回到此界面领取或结束可进行下一轮游戏',
+        '群中抽卡情愫范围为1～101%，本游戏下注只支持2～100%，倍率为101/x（猜小）或101/(101-x)（猜大），庄家优势1%',
+        '群中抽卡许愿成功的情况情愫+10%，本游戏中不计入此附加情愫',
+      '<b>提示</b> 当一个成员已有100%情愫卡时，群中抽卡范围将变为1～成员最高情愫+15%，猜大胜率会有些许增高，本游戏未考虑这一影响'
+      ];
+      if (senseData && senseData.bets) list.push('下注档位：' + senseData.bets.join(' / ') + ' 金币');
+      return list;
+    } },
+    pick: { title: '自选首牌' }, history: { title: '对局历史' }
+  };
   function showSheet(kind,button) {
     sheetButton = button;
     var sheet = $('gameRules').querySelector('.game-rules');
     sheet.classList.toggle('history',kind==='history');
     $('pickOptions').hidden = kind !== 'pick';
-    $('infoOptions').hidden = kind !== 'rules';
+    $('infoOptions').hidden = !SHEETS[kind].items;
     $('historyOptions').hidden = kind !== 'history';
-    $('rulesTitle').textContent = {rules:'Hi-Lo 玩法',pick:'自选首牌',history:'对局历史'}[kind];
+    $('rulesTitle').textContent = SHEETS[kind].title;
+    if (SHEETS[kind].items) {
+      var ol = $('infoOptions'); ol.textContent = '';
+      SHEETS[kind].items().forEach(function (html) { var li = el('li'); li.innerHTML = html; ol.appendChild(li); });
+      setLimit();
+    }
     $('gameRules').hidden = false;
     sheet.scrollTop = 0;
     $('closeRules').focus({preventScroll:true});
@@ -1871,7 +2193,9 @@
   if (location.hash === '#market') page = 'market';    // 从求购详情页返回时直接回到市场
   renderMain();
   ensureData();
-  load();
+  load().then(function () {
+    if (state && location.hash === '#sense' && (state.games || []).some(function (g) { return g.key === 'sense'; })) setPage('sense');
+  });
 })();
 </script>
 </body>
