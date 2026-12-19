@@ -1,7 +1,7 @@
 """Hi-Lo。使用精确分数保存本局倍率，显示和领取时才转换为十分之一金币。"""
 import secrets
 from fractions import Fraction
-from . import GameError
+from . import GameError, NeedMember
 
 
 class HiLo:
@@ -9,21 +9,22 @@ class HiLo:
     title = "Hi-Lo"
     bets = (10, 20, 50)
 
-    def __init__(self, bets=None, limit=1000, star_catalog=None):
-        self.star_catalog = star_catalog
+    def __init__(self, bets=None, limit=1000):
         if bets:
             self.bets = tuple(bets)
         self.limit = limit
 
-    def _draw(self, pick=None):
-        # 点数和花色与成员独立，图片由前端按成员编号加载。
+    @staticmethod
+    def _draw(wid, pick=None):
+        # 缺少已验证的成员编号时先退出事务，不生成点数、不扣款。
+        if not wid:
+            raise NeedMember
         i = secrets.randbelow(52) if pick is None else pick
-        wid = self.star_catalog.random_member_id() if self.star_catalog else None
         return {"rank": i // 4 + 1, "suit": i % 4, "wid": wid}
 
-    def initial(self, fixed=None):
+    def initial(self, wid, fixed=None):
         pick = (fixed["rank"] - 1) * 4 + fixed["suit"] if fixed else None
-        card = self._draw(pick)
+        card = self._draw(wid, pick)
         return {"card": card, "start": card, "ratio": [1, 1], "trace": [],
                 "wins": 0, "skips": 0}
 
@@ -31,13 +32,13 @@ class HiLo:
     def keep(state):
         return state["first"]
 
-    def swap(self, state, pick=None):
+    def swap(self, state, wid, pick=None):
         if pick is not None:
             if state["wins"]:
                 raise GameError("只能在下注前指定首牌")
             if type(pick) is not int or not 0 <= pick < 52:
                 raise GameError("无效的首牌")
-            card = self._draw(pick)
+            card = self._draw(wid, pick)
             if state["trace"]:
                 state["trace"][-1] = dict(card, choice="skip")
             else:
@@ -46,7 +47,7 @@ class HiLo:
             if state["skips"] >= 52:
                 raise GameError("本局跳牌次数已用完")
             state["skips"] += 1
-            card = self._draw()
+            card = self._draw(wid)
             state["trace"].append(dict(card, choice="skip"))
         state["card"] = card
         return state
@@ -107,7 +108,7 @@ class HiLo:
             raise GameError("首猜猜中后方可领取")
         return int(stake * 10 * Fraction(*state["ratio"])), self._summary(state, "cashout")
 
-    def play(self, state, stake, choice, options):
+    def play(self, state, stake, choice, options, wid):
         # A/K 的按钮相同，不能根据首猜方向推断模式。
         classic = options.get("classic", state.get("classic", False))
         if type(classic) is not bool:
@@ -124,7 +125,7 @@ class HiLo:
             raise GameError("该方向超过单局上限")
         if not state["wins"]:
             state["first"] = {k: state["card"][k] for k in ("rank", "suit")}
-        drawn = self._draw()
+        drawn = self._draw(wid)
         won = drawn["rank"] in targets
         ratio = multiple if won else Fraction(0)
         # 单步倍率必须与点击时一致，后续只乘 1/p，不重复扣 1%。

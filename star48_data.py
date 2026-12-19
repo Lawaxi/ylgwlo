@@ -162,11 +162,11 @@ class StarCatalog:
         names = known + unknown + ([OTHER_PERIOD] if OTHER_PERIOD in buckets else [])
         return [{"name": p, "style": "", "members": buckets[p]} for p in names]
 
-    def random_member_id(self) -> Optional[str]:
-        """返回可用于 /img/ 的成员编号。无可用编号时仍可正常发牌。"""
+    def member_candidates(self, count=5) -> List[str]:
+        """为一次发牌随机抽取不同的成员编号。"""
         self._load()
         ids = [sid for sid in self._index if sid.isascii() and sid.isdigit() and len(sid) <= 12]
-        return secrets.choice(ids) if ids else None
+        return secrets.SystemRandom().sample(ids, min(count, len(ids)))
 
     def meta(self, wid: str) -> Dict[str, str]:
         """成员的队伍 / 期数（详情页用），找不到返回空"""

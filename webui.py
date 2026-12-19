@@ -1,10 +1,11 @@
 """兑换 WebUI：金币 / 抽奖次数 / 卡牌兑换。
 
-- 纯标准库 HTTP 服务（线程），不引入额外依赖
+- 标准库 HTTP 服务（线程）
 - 无登录界面：用户私聊机器人「兑换」，机器人发送带 token 的链接
 - token 仅保存在内存中，机器人（进程）不重启则始终有效
 """
 import json
+from io import BytesIO
 from datetime import date
 import re
 import secrets
@@ -18,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from astrbot.api import logger
 
-from .games import GameManager, GameError
+from .games import GameManager, GameError, ImageUnavailable
 from .database import (
     CARD_TYPES, KIND_OF_TYPE, ST_REQ_CANCEL, ST_REQ_DONE, ST_REQ_OPEN, MarketError, RedeemBlocked,
 )
@@ -88,7 +89,8 @@ class WebUI:
         self.tokens = TokenStore()
         self.games = GameManager(db, disabled_games, hilo_bets, hilo_limit,
                                  card_info=self._card_info, star_catalog=star_catalog,
-                                 up_recorder=up_recorder, keno_up_rate=keno_up_rate)
+                                 up_recorder=up_recorder, keno_up_rate=keno_up_rate,
+                                 member_loader=self._checked_member_id)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._img_cache: Dict[str, Tuple[float, Optional[Tuple[bytes, str]]]] = {}
@@ -459,6 +461,49 @@ class WebUI:
             for c in r.get("auto_rejected", []):
                 self._notify(c["user_id"], f"【卡牌市场】您对「{name}」的回应被拒绝了（{why}），卡牌已退回您的背包。")
 
+    @staticmethod
+    def _hilo_image(wid: str) -> Optional[Tuple[bytes, str]]:
+        """每次直接请求源站，不读写图鉴的内存缓存，不落盘。"""
+        import requests
+        max_size = 8 * 1024 * 1024
+        try:
+            with requests.get(IMAGE_API.format(wid), headers=IMAGE_HEADERS,
+                              stream=True, timeout=(2, 3)) as response:
+                mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if response.status_code != 200 or not mime.startswith("image/"):
+                    return None
+                if int(response.headers.get("Content-Length") or 0) > max_size:
+                    return None
+                with BytesIO() as buf:
+                    for chunk in response.iter_content(65536):
+                        if buf.tell() + len(chunk) > max_size:
+                            return None
+                        buf.write(chunk)
+                    if buf.tell():
+                        return buf.getvalue(), mime
+        except (requests.RequestException, ValueError) as exc:
+            logger.info(f"【Hi-Lo】成员 {wid} 取图失败: {exc}")
+        return None
+
+    def _checked_member_id(self) -> Optional[str]:
+        """逐一验证，验证后只返回成员编号，图片不进入游戏状态。"""
+        from PIL import Image
+        if not self.star_catalog:
+            return None
+        for wid in self.star_catalog.member_candidates(5):
+            result = self._hilo_image(wid)
+            if not result:
+                continue
+            try:
+                with BytesIO(result[0]) as buf, Image.open(buf) as image:
+                    if min(image.size) < 48 or image.width * image.height > 20000000:
+                        continue
+                    image.load()
+                return wid
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+                logger.info(f"【Hi-Lo】跳过损坏的图片 {wid}: {exc}")
+        return None
+
     def fetch_image(self, wife_id: str) -> Optional[Tuple[bytes, str]]:
         """代理拉取成员照片（源站需要 Referer），带内存缓存；失败返回 None"""
         now = time.time()
@@ -585,10 +630,12 @@ def _make_handler(webui: WebUI):
                     data = (WEB_DIR / STATIC_FILES[parts[1]]).read_bytes()
                     return self._send(200, data, "image/webp", {"Cache-Control": "public, max-age=86400"})
                 if len(parts) == 2 and parts[0] == "img" and parts[1].isdigit() and len(parts[1]) <= 12:
-                    img = webui.fetch_image(parts[1])
+                    hilo = parse_qs(urlsplit(self.path).query).get("hilo") == ["1"]
+                    img = webui._hilo_image(parts[1]) if hilo else webui.fetch_image(parts[1])
                     if img is None:
                         return self._text(404, "no image")
-                    return self._send(200, img[0], img[1], {"Cache-Control": "public, max-age=86400"})
+                    cache = "private, max-age=86400" if hilo else "public, max-age=86400"
+                    return self._send(200, img[0], img[1], {"Cache-Control": cache})
                 self._text(404, "Not Found")
             except Exception as e:
                 logger.error(f"【兑换WebUI】GET 处理错误: {e}", exc_info=True)
@@ -616,6 +663,8 @@ def _make_handler(webui: WebUI):
                         return self._json(503, {"ok": False, "error": "游戏暂不可用，请联系管理员检查建表权限"})
                     try:
                         code, data = 200, webui.games.handle(uid, body)
+                    except ImageUnavailable as e:
+                        code, data = 503, {"ok": False, "imageUnavailable": True, "error": str(e)}
                     except GameError as e:
                         code, data = 400, {"ok": False, "error": str(e)}
                 elif parts[2] == "entry":

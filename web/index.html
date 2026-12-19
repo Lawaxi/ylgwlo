@@ -2042,8 +2042,13 @@
       var image = el('img');
       image.alt = ''; image.draggable = false;
       image.onload = function () { pip.remove(); };
-      image.onerror = function () { image.remove(); };
-      image.src = '../img/' + encodeURIComponent(card.wid);
+      var src = '../img/' + encodeURIComponent(card.wid) + '?hilo=1';
+      image.onerror = function () {
+        // 前端独立请求失败时仅重试原图，不再次发牌或触发游戏操作。
+        image.onerror = function () { image.remove(); };
+        image.src = src + '&retry=' + Date.now();
+      };
+      image.src = src;
       face.appendChild(image);
     }
     var corner = el('div', 'corner', ranks[card.rank]);
@@ -2255,6 +2260,11 @@
       var data = await call('game',body,controller.signal);
       if (!data.ok) {
         if (data.invalid) return;
+        if (data.imageUnavailable && hand && action !== 'state') {
+          gamePending = false; renderTop();
+          gameText(data.error || '取图失败，请重试','lose');
+          return;
+        }
         throw new Error(data.error || '同步失败');
       }
       if (data.stale || action === 'state' || (action === 'swap' && data.event.kind === 'swap')) {

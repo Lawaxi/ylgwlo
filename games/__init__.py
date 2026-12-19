@@ -11,18 +11,27 @@ class GameError(Exception):
     pass
 
 
+class ImageUnavailable(GameError):
+    """候选图片都不可用，本次操作未提交。"""
+
+
+class NeedMember(Exception):
+    """先释放数据库行锁，再联网验证本次发牌的成员图片。"""
+
+
 class GameManager:
     def __init__(self, db, disabled="", hilo_bets=None, hilo_limit=1000, card_info=None,
-                 star_catalog=None, up_recorder=None, keno_up_rate=6):
+                 star_catalog=None, up_recorder=None, keno_up_rate=6, member_loader=None):
         from .hilo import HiLo
         from .sense import Sense
         from .keno import Keno
         self.db = db
+        self.member_loader = member_loader
         self.games = {}
         self.disabled = {s.strip().lower() for s in str(disabled).replace("，", ",").split(",")}
         self.register(Sense(card_info))
         self.register(Keno(star_catalog, up_recorder, keno_up_rate))
-        self.register(HiLo(hilo_bets, hilo_limit, star_catalog))
+        self.register(HiLo(hilo_bets, hilo_limit))
 
     def register(self, game):
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", game.key) or game.key in self.games:
@@ -89,9 +98,18 @@ class GameManager:
             return game.handle(self, uid, body, disabled)
         if action == "finish":
             raise GameError("游戏或操作不存在")
-        return self._apply(uid, game, action, token, disabled, body)
+        try:
+            return self._apply(uid, game, action, token, disabled, body)
+        except NeedMember:
+            pass
+        # 只有即将发新牌的请求才走到这里，读取历史、恢复旧局、领取不联网。
+        wid = self.member_loader() if self.member_loader else None
+        if not wid:
+            raise ImageUnavailable("取图失败，请重试")
+        # 等待图片期间用户可能已在别处操作，重新检查局号和余额。
+        return self._apply(uid, game, action, token, disabled, body, wid)
 
-    def _apply(self, uid, game, action, token, disabled, body):
+    def _apply(self, uid, game, action, token, disabled, body, wid=None):
         key = game.key
         with self.db.game_transaction(uid) as (cur, user):
             if not user:
@@ -107,7 +125,7 @@ class GameManager:
                     raise GameError("游戏已停用")
                 if action != "state":
                     raise GameError("请重新同步")
-                current, stake, state = secrets.token_hex(16), 0, game.initial()
+                current, stake, state = secrets.token_hex(16), 0, game.initial(wid)
                 cur.execute("INSERT INTO redeem_game_sessions (user_id,game_key,round_key,stake,state_json) "
                             "VALUES (%s,%s,%s,0,%s)", (uid, key, current, json.dumps(state)))
             stale = action != "state" and token != current
@@ -117,14 +135,14 @@ class GameManager:
                 # 首次请求新局时才发首牌。
                 if action != "state" and not stale:
                     raise GameError("请重新同步")
-                state = game.initial(state["opening"])
+                state = game.initial(wid, state["opening"])
                 cur.execute("UPDATE redeem_game_sessions SET state_json=%s WHERE user_id=%s AND game_key=%s",
                             (json.dumps(state), uid, key))
             event = None
             if action != "state" and not stale:
                 paid = None  # None 表示未结束，0 表示本局失败
                 if action == "swap":
-                    state = game.swap(state, body.get("pick"))
+                    state = game.swap(state, wid, body.get("pick"))
                     event = {"kind": "swap"}
                     if stake and game.must_collect(state, stake):
                         paid, event = game.cashout(state, stake)
@@ -139,7 +157,7 @@ class GameManager:
                         raise GameError("本局注额无效")
                     if not stake and coins < bet:
                         raise GameError("金币不足，请重新同步")
-                    state, event, paid = game.play(state, bet, body.get("choice"), body)
+                    state, event, paid = game.play(state, bet, body.get("choice"), body, wid)
                     if not stake:
                         stake = bet
                         coins = self._wallet(cur, uid, coins, -Decimal(stake))
