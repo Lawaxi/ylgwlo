@@ -75,7 +75,7 @@ class TokenStore:
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
                  entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None, up_recorder=None, notifier=None,
-                 disabled_games="", hilo_bets=None, hilo_limit=1000):
+                 disabled_games="", hilo_bets=None, hilo_limit=1000, keno_up_rate=6):
         self.db = db
         self.host = host
         self.port = int(port)
@@ -89,7 +89,8 @@ class WebUI:
         self.notifier = notifier  # 机器人私聊通知（Notifier），可为 None
         self.tokens = TokenStore()
         self.games = GameManager(db, self._game_portrait, disabled_games, hilo_bets, hilo_limit,
-                                 card_info=self._card_info)
+                                 card_info=self._card_info, star_catalog=star_catalog,
+                                 up_recorder=up_recorder, keno_up_rate=keno_up_rate)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._img_cache: Dict[str, Tuple[float, Optional[Tuple[bytes, str]]]] = {}

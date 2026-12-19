@@ -295,29 +295,26 @@
   .sense-stats div + div { border-left:1px solid var(--line); }
   .sense-stats b { display:block; font:700 clamp(16px,4.5vw,19px)/1.3 Arial,sans-serif; color:var(--text); margin-top:3px; }
   #sensePrize { color:var(--nav-ink); }
-  #senseChipRow { margin:16px 0 12px; }
-  #senseAction { width:100%; min-height:49px; font-size:16px; font-weight:700; border-radius:var(--r-btn); }
-  #senseAction.cashout { background:var(--green); }
-  #senseAction.ended { background:var(--red); }
-  #senseAction.wait { background:var(--nav-tint); color:var(--nav-ink); opacity:1; }
+  #senseChipRow, #kenoChipRow { margin:16px 0 12px; }
+  #senseAction, #kenoAction { width:100%; min-height:49px; font-size:16px; font-weight:700; border-radius:var(--r-btn); }
+  #senseAction.cashout, #kenoAction.cashout { background:var(--green); }
+  #senseAction.ended, #kenoAction.ended { background:var(--red); }
+  #senseAction.wait, #kenoAction.wait { background:var(--nav-tint); color:var(--nav-ink); opacity:1; }
   #senseNote { overflow-wrap:anywhere; text-align:center; line-height:1.6; font-size:12px; color:var(--muted); margin:9px 0 14px; }
-  .sense-log { border-top:1px solid var(--line); padding:14px 0 4px; --mini:clamp(48px,calc(20vw - 22px),60px); }
-  .sense-log h3 { font-size:15px; margin:0 0 12px; }
-  #senseHistory { display:grid; grid-template-columns:repeat(auto-fill,var(--mini)); gap:14px 8px; justify-content:space-between; }
-  #senseHistory .mini { margin:0; }
+  .sense-history { display:grid; grid-template-columns:repeat(auto-fill,var(--mini)); gap:14px 8px; justify-content:space-between; }
+  .sense-history .mini { margin:0; }
   .sense-target { display:block; text-align:center; font-size:13px; font-weight:bold; line-height:20px; background:var(--nav-tint); color:var(--nav-ink); margin-bottom:4px; }
-  #senseHistory .tiny { overflow:hidden; border-radius:6px; box-shadow:0 1px 4px #1a325c38; background:var(--bg); }
-  #senseHistory img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; display:block; }
+  .sense-history .tiny { overflow:hidden; border-radius:6px; box-shadow:0 1px 4px #1a325c38; background:var(--bg); }
+  .sense-history img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; display:block; }
   .sense-value { position:absolute; top:0; left:0; font:700 12px/18px Arial,sans-serif; color:#16213a; padding:0 3px; background:white; border-radius:0 0 5px 0; }
   .sense-kind { position:absolute; bottom:0; right:0; background:#14223dc9; color:white; font-size:10px; padding:0 4px; border-radius:4px 0 0; }
-  #senseHistory .factor { margin-top:4px; font-size:clamp(11px,3vw,12px); letter-spacing:-.2px; }
-  #senseMore { width:100%; background:var(--bg); color:var(--nav-ink); margin-top:14px; }
-  #senseEmpty { color:var(--muted); font-size:13px; margin:16px auto; text-align:center; }
+  .sense-history .factor { margin-top:4px; font-size:clamp(11px,3vw,12px); letter-spacing:-.2px; }
+  .sense-history .history-empty { grid-column:1/-1; }
   @media (prefers-reduced-motion:no-preference) {
-    #senseRefresh:disabled svg { animation:sense-spin 1s linear infinite; }
+    #gameRefresh.syncing svg { animation:sense-spin 1s linear infinite; }
     @keyframes sense-spin { to { transform:rotate(360deg); } }
   }
-  #senseHistory .sense-missing { display:flex; align-items:center; justify-content:center; height:100%; padding:15px 2px 12px; overflow:hidden; text-align:center; overflow-wrap:anywhere; font-size:11px; line-height:1.25; }
+  .sense-history .sense-missing { display:flex; align-items:center; justify-content:center; height:100%; padding:15px 2px 12px; overflow:hidden; text-align:center; overflow-wrap:anywhere; font-size:11px; line-height:1.25; }
   /* Hi-Lo 只占用固定的面板高度，翻牌、提示与本局牌列均在预留区域更新。 */
   body.playing { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
   .panel.playing {
@@ -497,6 +494,48 @@
   @keyframes paid { 0% { transform: scale(.87); } 55% { transform: scale(1.1); } }
   @keyframes deal-in { from { transform: translateX(40%) rotate(6deg); opacity: .25; } }
   @keyframes deal-back { from { transform: translate(18%,-4%) rotate(4deg) rotateY(-180deg); opacity: .2; } }
+  /* 48 Keno */
+  #keno { max-width:680px; margin:auto; font-variant-numeric:tabular-nums; }
+  #kenoUp { margin:6px 0 0; font-size:13px; color:var(--nav-ink); }
+  .keno-summary { display:flex; align-items:center; gap:12px; justify-content:space-between; font-size:13px; color:var(--muted); }
+  #kenoCount { color:var(--text); font-weight:600; }
+  #kenoChance { color:var(--nav-ink); font-size:16px; }
+  .keno-cards { display:flex; gap:8px; overflow-x:auto; padding:10px 0; scroll-snap-type:x proximity; }
+  .keno-cards:empty { padding:6px 0; }
+  .keno-cards.live { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .keno-cards figure { margin:0; width:clamp(55px,16vw,82px); flex:none; text-align:center; scroll-snap-align:start; }
+  .keno-cards.live figure { width:auto; min-width:0; }
+  .keno-face { position:relative; aspect-ratio:3/4; background:var(--bg); border-radius:8px; display:grid; place-items:center; overflow:hidden; color:var(--muted); font-size:13px; }
+  .keno-face.empty { border:1px dashed var(--gray); font-weight:bold; font-size:19px; }
+  .keno-face img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
+  .keno-face b { position:absolute; bottom:0; left:0; right:0; font-size:11px; line-height:1.8; background:var(--red); color:white; }
+  .keno-face b.hit { background:var(--green); }
+  .keno-cards figcaption { font-size:12px; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .keno-choices { padding:9px 0; border-top:1px solid var(--line); font-size:13px; line-height:2; overflow-wrap:anywhere; }
+  .keno-choices strong { margin-right:10px; color:var(--muted); }
+  .keno-choices label { display:inline; margin-right:10px; cursor:pointer; }
+  .keno-choices input { width:14px; height:14px; margin:0 4px 0 0; vertical-align:-2px; accent-color:var(--accent); }
+  .keno-choices input:checked + span { color:var(--nav-ink); font-weight:600; }
+  .keno-choices input:disabled { opacity:1; }
+  #kenoOdds { grid-template-columns:repeat(5,minmax(0,1fr)); margin-top:10px; }
+  #kenoOdds b { font-size:clamp(11px,3.15vw,16px); letter-spacing:-.3px; overflow-wrap:anywhere; }
+  #kenoOdds .hit, #kenoOdds .hit b { color:var(--green-ink); font-weight:700; }
+  #pairOptions button { display:block; width:100%; padding:10px 0; text-align:left; color:var(--nav-ink); background:none; border-top:1px solid var(--line); }
+  .game-tools button, .panel-head h2 { white-space:nowrap; }
+  @media (max-width:440px) {
+    .keno-tools button { padding-inline:3px; }
+    .keno-tools #gameRefresh span { display:none; }
+    .playing .game-tools button { padding-inline:4px; }
+  }
+  @media (max-width:360px) {
+    .playing #pick .icon, .playing #showHistory .icon, .playing #showRules .icon { display:none; }
+    #gameRefresh span { display:none; }
+    #kenoRandom .icon, .keno-tools #showRules .icon { display:none; }
+    .keno-tools { gap:2px; }
+    .keno-tools button { font-size:12px; }
+    #kenoOdds b { font-size:10.5px; }
+  }
+
 </style>
 </head>
 <body>
@@ -505,6 +544,7 @@
     <defs>
       <g id="iconCards"><rect x="7" y="3" width="13" height="17" rx="2"/><path d="M4 6 2.5 18a2 2 0 0 0 1.8 2.2L12 22M13.5 7.5l3 4-3 4-3-4z"/></g>
       <g id="iconSense"><path d="M12 21C9 18.7 2 13.6 2 8a5.4 5.4 0 0 1 10-2.6A5.4 5.4 0 0 1 22 8c0 5.6-7 10.7-10 13Z"/><path d="M5.6 11.5H9L11 8l2.3 6.2 1.8-3.4H18"/></g>
+      <g id="iconKeno"><rect x="2.5" y="2.5" width="19" height="19" rx="4"/><path d="m6 7.6 1.5 1.5 3-3M14 8h3M7 15h2m4 .5 1.5 1.5 3.5-4"/></g>
       <g id="iconHiLo"><path d="M8.5 18.5 6 19.2a2 2 0 0 1-2.4-1.5L1.4 6.8a2 2 0 0 1 1.5-2.4l7.3-1.6A2 2 0 0 1 12.6 4l.4 1.4"/><g transform="rotate(10 15 13)"><rect x="8.8" y="5.3" width="12.6" height="16.5" rx="2"/><path fill="currentColor" stroke="none" d="m15.1 8.5 3.7 5-3.7 5-3.7-5z"/></g></g>
       <g id="iconMarket"><path d="M4 11v9h16v-9M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 8ZM9 20v-6h6v6"/></g>
       <g id="iconGroup"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v1a6 6 0 0 0 5 6m11-7h4v1a6 6 0 0 1-5 6M12 14v5m-5 2h10m-8 0 1-2h4l1 2"/></g>
@@ -547,6 +587,7 @@
         <div id="gameMenu" role="group" aria-labelledby="navGames" hidden>
           <div class="nav-heading" id="navGames">游戏</div>
           <button data-page="sense"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconSense"/></svg>猜情愫</button>
+          <button data-page="keno"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconKeno"/></svg>猜卡面（Keno）</button>
           <button data-page="hilo"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconHiLo"/></svg>Hi-Lo</button>
         </div>
       </div>
@@ -557,14 +598,13 @@
   <div class="panel" id="panel">
     <div class="panel-head">
       <h2 id="pageTitle" aria-live="polite"></h2>
-      <div class="game-tools" id="senseTools" hidden>
-        <button id="senseRefresh"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M4 9a8.4 8.4 0 0 1 16 1M20 15a8.4 8.4 0 0 1-16-1"/></svg>刷新</button>
-        <button id="senseHelp" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.85c-1 .4-1 1-1 2M12 17h.01"/></svg>玩法</button>
-      </div>
       <div class="game-tools" id="gameTools" hidden>
         <button id="pick" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="m9 12 2 2 4-4"/></svg>自选首牌</button>
-        <button id="showHistory"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.4 10A9 9 0 1 1 5 18M12 7v5l3 2"/></svg>历史</button>
-        <button id="showRules">
+        <button id="kenoRepeat" type="button" hidden disabled>沿用上一局</button>
+        <button id="kenoRandom" type="button" hidden disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3.5-2 4.5-3.5m3-5C15 7 16 6 18 6h3m-3-3 3 3-3 3"/></svg>随机</button>
+        <button id="gameRefresh" aria-label="刷新"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M4 9a8.4 8.4 0 0 1 16 1M20 15a8.4 8.4 0 0 1-16-1"/></svg><span>刷新</span></button>
+        <button id="showHistory" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.4 10A9 9 0 1 1 5 18M12 7v5l3 2"/></svg>历史</button>
+        <button id="showRules" aria-haspopup="dialog">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.85c-1 .4-1 1-1 2M12 17h.01"/></svg>玩法
         </button>
       </div>
@@ -614,13 +654,24 @@
       </div>
       <button id="senseAction" disabled>同步中…</button>
       <p id="senseNote" role="status"></p>
-      <div class="sense-log">
-        <h3>竞猜记录</h3>
-        <div id="senseHistory"></div>
-        <p id="senseEmpty" hidden>暂无竞猜记录</p>
-        <button id="senseMore" hidden>查看更多</button>
-      </div>
     </section>
+    <section id="keno" hidden aria-label="猜卡面（Keno）">
+      <div class="keno-summary" aria-live="polite">
+        <span id="kenoCount">符合 0 人</span>
+        <span><span id="kenoChanceLabel">单抽命中</span> <b id="kenoChance">—</b></span>
+      </div>
+      <p id="kenoUp" role="status" hidden>当前条件符合成员中包含UP，请尽量在今天内抽完</p>
+      <div class="keno-cards" id="kenoCards" tabindex="0" aria-label="符合条件的成员"></div>
+      <div class="keno-choices" id="kenoPeriod" role="group" aria-label="期数"></div>
+      <div class="keno-choices" id="kenoTeam" role="group" aria-label="队伍"></div>
+      <div class="sense-stats" id="kenoOdds" aria-label="命中倍率"></div>
+      <div class="chip-row" id="kenoChipRow">
+        <span><img src="../static/primogem.webp" alt="金币"> 下注</span>
+        <div class="bets" id="kenoBets" role="group" aria-label="选择下注本金"></div>
+      </div>
+      <button id="kenoAction" disabled>同步中…</button>
+    </section>
+
     <section id="hilo" class="hilo" hidden aria-label="Hi-Lo 牌桌">
       <div class="prefs">
         <label>经典双选<input type="checkbox" role="switch" id="classic" autocomplete="off" disabled></label>
@@ -716,7 +767,7 @@
     <section id="cat" hidden>
       <div id="sub" class="subs" hidden>
         <button class="chip" id="subPeriod">按期数</button>
-        <button class="chip" id="subTeam">按团</button>
+        <button class="chip" id="subTeam">按队伍</button>
       </div>
       <input id="q" class="search" type="search" placeholder="搜索名字 / 团名" autocomplete="off">
       <div id="gtitle" class="gtitle"></div>
@@ -758,6 +809,7 @@
       <button id="closeRules" aria-label="关闭">×</button>
     </div>
     <div id="pickOptions" hidden></div>
+    <div id="pairOptions" hidden></div>
     <ol id="infoOptions" hidden></ol>
     <div id="historyOptions" hidden>
       <div id="recent"></div>
@@ -776,7 +828,7 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var navItems = $('navList').querySelectorAll('button[data-page]');
-  var page = '48';                                  // 当前页：'48' | 'idol' | 'market' | 'group' | 'sense' | 'hilo'
+  var page = '48';                                  // 当前页：'48' | 'idol' | 'market' | 'group' | 'sense' | 'keno' | 'hilo'
   var mode = 'bag';                                 // 背包 / 图鉴：全局一个，切换 48 / 地偶页签时不变（bag 背包 / book 图鉴）
   var idolBagSort = 'sense';                        // 地偶背包：sense 情愫排序 / member 成员排序
   var sub48 = 'period';                             // 48 图鉴的分类方式：'period' 按期数 / 'team' 按团
@@ -1128,7 +1180,7 @@
   }
 
   /* ---------- 总渲染 ---------- */
-  function renderBody() { if (page === 'hilo' || page === 'sense') return; if (page === 'market') renderMarket(); else if (page === 'group') renderGroup(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
+  function renderBody() { if (gamePages[page]) return; if (page === 'market') renderMarket(); else if (page === 'group') renderGroup(); else if (mode === 'bag') renderBag(); else renderBookCards(); }
   function renderDock() {
     var hasSel = selected.size > 0, hasGhost = !!ghostSel;
     $('gain').textContent = gainOf();
@@ -1148,8 +1200,12 @@
     $('entries').textContent = state.entries;
     $('cost').textContent = state.entry_cost;
     $('exch').disabled = busy || gamePending || parseFloat(state.coins) < state.entry_cost;
-    if (page === 'sense') senseControls();
-    if (page === 'hilo') gameControls();
+    if (gamePages[page]) {
+      $('gameRefresh').disabled = busy || gamePending;
+      $('gameRefresh').classList.toggle('syncing',gamePending);
+      $('showHistory').disabled = gamePending;
+      gamePages[page].controls();
+    }
   }
   function renderSwitch(id, right) {
     var bar = $(id), buttons = bar.querySelectorAll('button');
@@ -1181,10 +1237,15 @@
     var isCard = page === '48' || page === 'idol';
     document.body.classList.toggle('playing', playing);
     $('panel').classList.toggle('playing', playing);
-    $('gameTools').hidden = !playing;
-    $('senseTools').hidden = $('sense').hidden = page !== 'sense';
-    $('banners').hidden = playing || page === 'sense';
-    $('hilo').hidden = !playing;
+    var game = gamePages[page];
+    $('gameTools').hidden = !game;
+    $('gameRefresh').hidden = playing;
+    $('kenoRandom').hidden = $('kenoRepeat').hidden = page !== 'keno';
+    $('gameTools').classList.toggle('keno-tools',page === 'keno');
+    $('showHistory').hidden = !game || !game.history;
+    $('pick').hidden = !playing || finished || !!(hand && hand.stake);
+    $('banners').hidden = !!game;
+    Object.keys(gamePages).forEach(function (key) { $(key).hidden = key !== page; });
     $('market').hidden = page !== 'market';
     $('group').hidden = page !== 'group';
     $('bag').hidden = !isCard || mode !== 'bag';
@@ -1242,27 +1303,26 @@
   }
   function setPage(p) {
     if (p === page) return;
-    if (gamePending || ((p === 'hilo' || p === 'sense') && busy)) { toast('正在处理，请稍候'); return; }
+    if (gamePending || (gamePages[p] && busy)) { toast('正在处理，请稍候'); return; }
     if (p === 'hilo') {
       hand = null; finished = false; classicMode = false;
       $('finish').hidden = $('take').hidden = $('newRound').hidden = true;
       $('chipRow').hidden = false;
       $('hilo').classList.remove('dealing');
-      $('gameBets').textContent = $('pathCards').textContent = '';
+      $('pathCards').textContent = '';
       $('hole').classList.remove('open');
       score({wins:0,multi:1});
       pokerFace($('hole'), null); pokerFace($('shown'), null);
     }
-    if (p === 'sense' || location.hash === '#sense') {
-      history.replaceState(null, '', location.pathname + location.search + (p === 'sense' ? '#sense' : ''));
+    if (gamePages[p] || gamePages[page]) {
+      history.replaceState(null, '', location.pathname + location.search + (gamePages[p] ? '#'+p : ''));
     }
+    if (p === 'sense') senseData = null;
+    if (p === 'keno') kenoData = null;
     page = p; resetView();
     window.scrollTo(0, 0);
     renderMain(); ensureData();
-    if (p === 'sense') {
-      senseData = null; senseLog(); senseRequest('state');
-    }
-    if (p === 'hilo') gameRequest();
+    if (gamePages[p]) gamePages[p].refresh('state');
   }
   function setMode(m) {
     if (mode === m) return;
@@ -1510,6 +1570,49 @@
     });
   }
 
+  /* ---------- 游戏 / 共享导航、下注与抽卡同步 ---------- */
+  var gamePending = false;
+  var gamePages = {
+    sense: { controls:senseControls, refresh:senseRequest, history:true },
+    keno:  { controls:kenoControls, refresh:kenoRequest },
+    hilo:  { controls:gameControls, refresh:gameRequest, history:true }
+  };
+  function gameChips(id, values, stake, locked, choose) {
+    var bets = $(id);
+    if (bets.dataset.list !== values.join(',')) {
+      bets.dataset.list = values.join(',');
+      bets.textContent = '';
+      values.forEach(function (n) {
+        var b = el('button','',String(n)); b.dataset.bet = b.value = n;
+        b.onclick = function () { choose(n); };
+        bets.appendChild(b);
+      });
+    }
+    Array.from(bets.children).forEach(function (b) {
+      b.disabled = locked;
+      b.setAttribute('aria-pressed', String(+b.value === stake));
+    });
+  }
+  async function drawRequest(body, accept, fail) {
+    if (page !== body.game || busy || gamePending) return;
+    gamePending = true;
+    renderTop();
+    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); },15000);
+    try {
+      var data = await call('game',body,controller.signal);
+      if (!data.ok) throw new Error(data.error || '同步失败');
+      state.coins = data.coins;
+      accept(data);
+      if (data.stale) toast('已同步最新一局');
+    } catch (err) {
+      var msg = err.name === 'AbortError' || err.name === 'TypeError' ? '网络异常，请重新同步' : err.message;
+      fail(msg); toast(msg);
+    } finally {
+      clearTimeout(timer); gamePending = false; renderTop();
+    }
+  }
+  $('gameRefresh').onclick = function () { gamePages[page].refresh('state',true); };
+
   /* ---------- 游戏 / 猜情愫 ---------- */
   var senseData = null, senseKind = '48', senseError = '';
   var senseTotal = 101;
@@ -1533,17 +1636,6 @@
     tile.append(face, el('figcaption','factor' + (t.paid ? '' : ' loss'), (t.net >= 0 ? '+' : '') + money(t.net)));
     return tile;
   }
-  function senseLog() {
-    var log = $('senseHistory'); log.textContent = '';
-    if (senseData) {
-      // 已开出但尚未领取或结束的记录也显示，结算后由服务端流水接替。
-      Object.values(senseData.tickets).filter(function (t) { return t.card; })
-        .sort(function (a,b) { return b.card.drawn - a.card.drawn; })
-        .concat(senseData.history).forEach(function (t) { log.appendChild(senseCard(t)); });
-    }
-    $('senseEmpty').hidden = !senseData || !!log.childElementCount;
-    $('senseMore').hidden = !senseData || !senseData.before;
-  }
   function senseControls() {
     var d = senseData, k = senseKind, t = d && d.tickets[k], draft = senseDraft[k];
     var locked = busy || gamePending, offline = !d || d.disabled || !d.available.includes(k);
@@ -1558,23 +1650,12 @@
       }
       b.disabled = locked;
     });
-    $('senseRefresh').disabled = $('senseMore').disabled = locked;
     $('senseHighMode').disabled = $('senseLow').disabled = $('senseHigh').disabled = blocked;
     $('senseRange').disabled = blocked;
     renderSenseQuote(t || draft);
     var stake = (t || draft).stake;
-    var bets = $('senseBets'), values = d ? d.bets : [];
-    if (bets.dataset.list !== values.join(',')) {
-      bets.dataset.list = values.join(',');
-      bets.textContent = '';
-      values.forEach(function (n) {
-        var b = el('button','',String(n)); b.dataset.bet = n;
-        b.onclick = function () { senseDraft[senseKind].stake = n; senseControls(); };
-        bets.appendChild(b);
-      });
-    }
-    Array.from(bets.children).forEach(function (b) {
-      b.disabled = blocked; b.setAttribute('aria-pressed',String(+b.dataset.bet === stake));
+    gameChips('senseBets',d ? d.bets : [],stake,blocked,function (n) {
+      senseDraft[senseKind].stake = n; senseControls();
     });
     var action = $('senseAction'), note = $('senseNote');
     action.className = ''; action.disabled = locked; note.textContent = '';
@@ -1651,64 +1732,297 @@
   $('senseSwitch').querySelectorAll('button').forEach(function (b) {
     b.onclick = function () { senseKind = b.dataset.kind; senseControls(); };
   });
-  $('senseHelp').onclick = function () { showSheet('sense', this); };
-  $('senseRefresh').onclick = function () { senseRequest('state',true); };
-  $('senseMore').onclick = function () { senseRequest('history'); };
   $('senseAction').onclick = function () {
     if (!senseData) return senseRequest('state');
     var t = senseData.tickets[senseKind];
     if (!t) return senseRequest('play');
     if (t.card) senseRequest(t.paid ? 'cashout' : 'finish');
   };
-  async function senseRequest(action, manual) {
-    if (page !== 'sense' || busy || gamePending) return;
+  function senseRequest(action, manual) {
     var k = senseKind, body = {game:'sense', action:action};
-    if (action === 'history') body.before = senseData.before;
-    else if (action !== 'state') {
+    if (action !== 'state') {
       body.kind = k; body.round = senseData.round;
       if (action === 'play') {
         var draft = senseDraft[k];
         body.side = draft.side; body.target = draft.target; body.bet = draft.stake;
       }
     }
-    gamePending = true; senseError = ''; renderTop();
-    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); },15000);
-    try {
-      var data = await call('game',body,controller.signal);
-      if (!data.ok) throw new Error(data.error || '同步失败');
-      if (action === 'history') {
-        senseData.history.push(...data.history);
-        senseData.before = data.before;
-      } else {
-        var entering = !senseData;
-        senseData = data; state.coins = data.coins;
-        if (entering) {
-          var active = Object.keys(data.tickets);
-          senseKind = active.find(function (key) { return data.tickets[key].card; }) ||
-                      active[0] || (data.available.includes(k) ? k : data.available[0]) || '48';
-        }
-        Object.keys(senseDraft).forEach(function (key) {
-          var t = data.tickets[key];
-          if (t) senseDraft[key] = {side:t.side || 'high', target:Math.max(2,t.target), stake:t.stake};
-          if (!data.bets.includes(senseDraft[key].stake)) senseDraft[key].stake = data.bets[0];
-        });
-        if (data.stale) toast('竞猜已更新，请核对当前状态');
-        else if (data.event) toast(data.event.paid ? '已领取 ' + money(data.event.paid) + ' 金币' : '本局已结束');
-        else if (action === 'play') toast(senseLabel(k) + ' 下注成功');
-        else if (manual) toast('已刷新两个卡池');
+    senseError = '';
+    return drawRequest(body, function (data) {
+      var entering = !senseData;
+      senseData = data;
+      if (entering) {
+        var active = Object.keys(data.tickets);
+        senseKind = active.find(function (key) { return data.tickets[key].card; }) ||
+                    active[0] || (data.available.includes(k) ? k : data.available[0]) || '48';
       }
-      senseLog();
-    } catch (err) {
-      senseError = err.name === 'AbortError' || err.name === 'TypeError' ? '网络异常，请重新同步' : err.message;
-      if (action !== 'history') { senseData = null; senseLog(); }
-      toast(senseError);
-    } finally {
-      clearTimeout(timer); gamePending = false; renderTop();
-    }
+      Object.keys(senseDraft).forEach(function (key) {
+        var t = data.tickets[key];
+        if (t) senseDraft[key] = {side:t.side || 'high', target:Math.max(2,t.target), stake:t.stake};
+        if (!data.bets.includes(senseDraft[key].stake)) senseDraft[key].stake = data.bets[0];
+      });
+      if (data.event) toast(data.event.paid ? '已领取 ' + money(data.event.paid) + ' 金币' : '本局已结束');
+      else if (!data.stale && action === 'play') toast(senseLabel(k) + ' 下注成功');
+      else if (manual) toast('已刷新两个卡池');
+    }, function (msg) { senseData = null; senseError = msg; });
   }
 
+  /* ---------- 游戏 / 48 Keno ---------- */
+  var kenoData = null, kenoDraft = {period:[],team:[],stake:10};
+  var kenoAxes = {period:'期数', team:'队伍'};
+  function kenoMembers(pool, draft) {
+    if (!draft.period.length && !draft.team.length) return [];
+    return pool.members.filter(function (m) {
+      return (!draft.period.length || draft.period.includes(m.period)) &&
+             (!draft.team.length || draft.team.includes(m.team));
+    });
+  }
+  function kenoQuote(pool, members) {
+    var p = 0, odds = [], upMatch = false;
+    if (pool && members.length) {
+      var weight = members.reduce(function (n,m) { return n+m.weight; }, 0);
+      upMatch = pool.rate > 0 && members.some(function (m) { return m.wid === pool.up; });
+      p = (1-pool.rate)*weight/pool.size + (upMatch ? pool.rate : 0);
+      var mean = kenoData.weights.reduce(function (sum,w,k) {
+        return sum + w*[1,5,10,10,5,1][k]*Math.pow(p,k)*Math.pow(1-p,5-k);
+      }, 0);
+      if (mean) odds = kenoData.weights.slice(1).map(function (w) { return w*kenoData.rtp/mean; });
+    }
+    return {chance:p, odds:odds, upMatch:upMatch};
+  }
+  // 逐项随机缩小交集，保留至少 1/10 的成员。最后只勾选实际有贡献的期数和队伍。
+  function randomKenoChoices(pool) {
+    var min = Math.ceil(pool.total / 10), max = pool.limit;
+    if (min > max || min < 1) return null;
+    var goal = min + Math.floor(Math.random() * (max - min + 1));
+    function choose(members) {
+      if (members.length < min) return null;
+      var rows = members, options = [];
+      ['period','team'].forEach(function (axis) {
+        var values = new Set(rows.map(function (m) { return m[axis]; }));
+        values.forEach(function (value) { options.push({axis:axis, value:value}); });
+      });
+      while (rows.length > goal && options.length) {
+        var index = Math.floor(Math.random() * options.length);
+        var option = options[index];
+        options[index] = options[options.length-1]; options.pop();
+        var rest = rows.filter(function (m) { return m[option.axis] !== option.value; });
+        if (rest.length >= min) rows = rest;
+      }
+      if (rows.length > max) {
+        // 只剩一个不可拆分的超大交集。合法组合必须排除其期数或队伍之一。
+        var first = rows[0];
+        return choose(members.filter(function (m) { return m.period !== first.period; })) ||
+               choose(members.filter(function (m) { return m.team !== first.team; }));
+      }
+      return {
+        period:Array.from(new Set(rows.map(function (m) { return m.period; }))),
+        team:Array.from(new Set(rows.map(function (m) { return m.team; })))
+      };
+    }
+    return choose(pool.members);
+  }
+  $('kenoRepeat').onclick = function () {
+    if (page !== 'keno' || this.disabled || !kenoData || !kenoData.previous || kenoData.ticket) return;
+    // 只复用筛选项，重新读取当前成员和 UP。不会自动下注或改变注额。
+    kenoRequest('state',false,true);
+  };
+  function repeatKeno(data) {
+    var pool = data.pool, pick = data.previous;
+    if (data.ticket || !pool || !pick || data.disabled) return toast('当前无法沿用上一局');
+    var valid = Object.keys(kenoAxes).every(function (axis) {
+      return pick[axis].every(function (value) { return pool[axis].includes(value); });
+    });
+    if (!valid) return toast('上一局的期数或队伍已变更');
+    var count = kenoMembers(pool,pick).length;
+    if (!count || count > pool.limit) return toast('上一局的条件已不符合人数限制');
+    kenoDraft = {period:pick.period.slice(), team:pick.team.slice(), stake:kenoDraft.stake};
+  }
+  $('kenoRandom').onclick = function () {
+    if (page !== 'keno' || this.disabled || !kenoData || !kenoData.pool || kenoData.ticket) return;
+    var pick = randomKenoChoices(kenoData.pool);
+    if (!pick) return toast('当前卡池没有符合人数范围的组合');
+    kenoDraft = {period:pick.period, team:pick.team, stake:kenoDraft.stake};
+    kenoControls();
+  };
+  function kenoToggle(axis, input) {
+    var pool = kenoData.pool, value = input.value, current = kenoDraft[axis];
+    var next = Object.assign({},kenoDraft);
+    next[axis] = input.checked ? current.concat(value) : current.filter(function (v) { return v !== value; });
+    var count = kenoMembers(pool,next).length;
+    if (count > pool.limit) {
+      var limit = pool.limit;
+      input.checked = !input.checked;
+      // 两个大分类的交集可能合法。允许一次性勾选一对合法条件，不暂存超限选择。
+      if (!kenoDraft.period.length && !kenoDraft.team.length && offerPair(axis,next,limit,input)) return;
+      if (input.checked && !next[axis].length) {
+        kenoDraft.period = []; kenoDraft.team = [];
+        kenoControls(); toast('剩余条件超限，已清空');
+      } else toast('最多可选中 ' + limit + ' 人');
+      return;
+    }
+    kenoDraft = next; kenoControls();
+  }
+  function offerPair(axis, next, limit, input) {
+    var other = axis === 'period' ? 'team' : 'period', box = $('pairOptions');
+    box.textContent = '';
+    kenoData.pool[other].forEach(function (value) {
+      var pair = Object.assign({},next); pair[other] = [value];
+      var n = kenoMembers(kenoData.pool,pair).length;
+      if (!n || n > limit) return;
+      var b = el('button','',value+' · '+n+' 人');
+      b.onclick = function () { closeGameRules(); kenoDraft = pair; kenoControls(); };
+      box.appendChild(b);
+    });
+    if (!box.childElementCount) return false;
+    showSheet('pair',input);
+    $('rulesTitle').textContent = '超过 '+limit+' 人，搭配'+kenoAxes[other]+'选择';
+    return true;
+  }
+  function kenoOptions(pool,t,locked) {
+    Object.keys(kenoAxes).forEach(function (axis) {
+      var box = $(axis === 'period' ? 'kenoPeriod' : 'kenoTeam');
+      var values = t ? t[axis] : pool ? pool[axis] : [];
+      var key = JSON.stringify(values);
+      if (box.dataset.key !== key) {
+        box.dataset.key = key;
+        box.replaceChildren(el('strong','',kenoAxes[axis]));
+        values.forEach(function (value) {
+          var label = el('label'), input = el('input');
+          input.type = 'checkbox'; input.value = value; input.autocomplete = 'off';
+          input.onchange = function () { kenoToggle(axis,input); };
+          label.append(input,el('span','',value)); box.appendChild(label);
+        });
+        if (!values.length && t) box.appendChild(el('span','','不限'));
+      }
+      box.hidden = !pool && !t;
+      box.querySelectorAll('input').forEach(function (b) {
+        b.disabled = locked;
+        b.checked = (t || kenoDraft)[axis].includes(b.value);
+      });
+    });
+  }
+  function kenoCards(t, members) {
+    var box = $('kenoCards'), cards = t ? t.cards : members;
+    var key = (t ? 'live' : 'preview')+JSON.stringify(cards);
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.classList.toggle('live',!!t);
+    box.setAttribute('aria-label',t ? '本局五次抽卡' : '符合条件的成员');
+    box.textContent = '';
+    for (var i=0; i<(t ? 5 : cards.length); i++) {
+      var card = cards[i], tile = el('figure'), face = el('div','keno-face');
+      tile.appendChild(face);
+      if (!card) {
+        face.classList.add('empty'); face.textContent = i+1;
+      } else {
+        var img = el('img');
+        img.alt = ''; img.draggable = false; img.loading = 'lazy';
+        img.onerror = function () { this.src = DEFAULT_AVATAR; this.onerror = null; };
+        img.src = '../img/'+encodeURIComponent(card.wid);
+        face.appendChild(img);
+        if (t) face.appendChild(el('b',card.hit ? 'hit' : '',card.hit ? '命中' : '未中'));
+        tile.title = card.name;
+        tile.appendChild(el('figcaption','',card.name));
+      }
+      box.appendChild(tile);
+    }
+    box.scrollLeft = 0;
+  }
+  function kenoControls() {
+    var d = kenoData, pool = d && d.pool, t = d && d.ticket, locked = busy || gamePending;
+    var members = pool ? kenoMembers(pool,kenoDraft) : [];
+    var q = t || kenoQuote(pool,members), stake = (t || kenoDraft).stake;
+    var blocked = locked || !pool || d.disabled || !!t;
+    $('kenoRandom').disabled = blocked;
+    $('kenoRepeat').disabled = blocked || !d.previous;
+    $('kenoCount').textContent = t ? '已抽 '+t.cards.length+'/5 · 命中 '+t.hits+' 张' : '符合 '+members.length+' 人';
+    $('kenoChanceLabel').textContent = '每抽命中率';
+    $('kenoUp').hidden = !q.upMatch;
+    $('kenoChance').parentElement.hidden = !!t && t.paid != null;
+    $('kenoChance').textContent = q.chance ? Number((100*q.chance).toFixed(4))+'%' : '—';
+    kenoCards(t,members);
+    kenoOptions(pool,t,blocked);
+    var odds = $('kenoOdds'); odds.textContent = '';
+    for (var i=1; i<=5; i++) {
+      var value = q.odds[i-1], cell = el('div',t && t.hits === i ? 'hit' : '', '中 '+i);
+      var text = value ? Number(value.toFixed(value>=1000 ? 1 : 2))+'×' : '—';
+      cell.appendChild(el('b','',text));
+      if (value) cell.title = Number(value.toFixed(6))+'×';
+      odds.appendChild(cell);
+    }
+    gameChips('kenoBets',d ? d.bets : [],stake,blocked,function (n) { kenoDraft.stake=n; kenoControls(); });
+    var btn = $('kenoAction');
+    btn.className = ''; btn.disabled = locked;
+    if (!d) btn.textContent = gamePending ? '同步中…' : '重新同步';
+    else if (t && t.paid == null) {
+      btn.disabled = true; btn.className = 'wait'; btn.textContent = '已下注，等待抽卡';
+    } else if (t) {
+      btn.className = t.paid ? 'cashout' : 'ended';
+      btn.textContent = t.paid ? '领取奖励 · '+money(t.paid) : '结束';
+    } else {
+      var poor = Number(state.coins)<stake;
+      btn.disabled = blocked || poor || !q.chance || members.length > pool.limit;
+      btn.textContent = !pool || d.disabled ? '暂不可下注' : poor ? '金币不足' : '下注 '+stake+' 金币';
+    }
+  }
+  function applyKeno(data) {
+    kenoData = data;
+    var pool = data.pool, t = data.ticket;
+    if (t) kenoDraft = {period:t.period.slice(), team:t.team.slice(), stake:t.stake};
+    else if (data.event) kenoDraft = {period:[],team:[],stake:kenoDraft.stake};
+    if (pool) {
+      Object.keys(kenoAxes).forEach(function (key) {
+        kenoDraft[key] = kenoDraft[key].filter(function (v) { return pool[key].includes(v); });
+      });
+      if (kenoMembers(pool,kenoDraft).length > pool.limit) {
+        kenoDraft.period = []; kenoDraft.team = [];
+      }
+    }
+  }
+  function kenoRequest(action,manual,repeat) {
+    var body = {game:'keno',action:action};
+    if (action !== 'state') body.round = kenoData.round;
+    if (action === 'play') Object.assign(body,{kind:'48',version:kenoData.pool.version,
+      period:kenoDraft.period,team:kenoDraft.team,bet:kenoDraft.stake});
+    return drawRequest(body,function (data) {
+      applyKeno(data);
+      if (repeat) return repeatKeno(data);
+      if (data.event) toast(data.event.paid ? '已领取 '+money(data.event.paid)+' 金币' : '本局已结束');
+      else if (!data.stale && action === 'play') toast('下注成功');
+      else if (manual) toast('已刷新');
+    },function () { kenoData = null; });
+  }
+  $('kenoAction').onclick = function () {
+    if (!kenoData) return kenoRequest('state');
+    var t = kenoData.ticket;
+    if (!t) return kenoRequest('play');
+    if (t.paid != null) kenoRequest(t.paid ? 'cashout' : 'finish');
+  };
+
+  // 只在牌局页可见且未抽满时同步。后台读取不阻塞切页，过期响应不能覆盖手动操作。
+  var watching = false;
+  async function watchKeno() {
+    var last = kenoData;
+    if (page !== 'keno' || document.hidden || watching || busy || gamePending ||
+        !last || !last.ticket || last.ticket.paid != null) return;
+    watching = true;
+    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); },10000);
+    try {
+      var d = await call('game',{game:'keno',action:'state',progress:true},controller.signal);
+      if (page !== 'keno' || last !== kenoData || busy || gamePending || !d.ok) return;
+      if (!d.ticket) return kenoRequest('state');
+      if (last.round !== d.round || last.ticket.upMatch !== d.ticket.upMatch || state.coins !== d.coins) {
+        applyKeno(d); state.coins = d.coins; renderTop();
+      }
+    } catch (err) { /* 网络恢复后自动重试，保留已经显示的牌。 */ }
+    finally { clearTimeout(timer); watching = false; }
+  }
+  setInterval(watchKeno,8000);
+  document.addEventListener('visibilitychange',watchKeno);
+
   /* ---------- 游戏 / Hi-Lo ---------- */
-  var hand = null, gameBet = null, gamePending = false;
+  var hand = null, gameBet = null;
   var ranks = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
   var suits = ['♠', '♥', '♣', '♦'];
   function gameText(text, kind) {
@@ -1872,12 +2186,7 @@
   }
   function setChips(data) {
     if (!data.bets.includes(gameBet) || (!data.stake && Number(data.coins)<gameBet)) gameBet = data.bets[0];
-    $('gameBets').textContent = '';
-    data.bets.forEach(function (amount) {
-      var b = el('button','',String(amount)); b.value = amount;
-      b.onclick = function () { gameBet = amount; gameControls(); };
-      $('gameBets').appendChild(b);
-    });
+    gameChips('gameBets',data.bets,gameBet,true,function (n) { gameBet = n; gameControls(); });
   }
   function deal(data) {
     hand = data; finished = false;
@@ -1996,35 +2305,43 @@
     gameControls();
   };
   var sheetButton = null, historyPage = null, historySeq = 0;
+  function appendHistory(box, key, r) {
+    if (key === 'sense') {
+      box.appendChild(senseCard(r));
+      return;
+    }
+    var item = el('section','past-game');
+    var line = el('div','round-line',r.wins+' 连中');
+    line.appendChild(el('small','','本金 '+r.stake+' · '+factorText(r.multi)));
+    line.appendChild(el('b',r.paid ? '' : 'loss','领取 '+money(r.paid)));
+    var row = el('div','mini-row'); row.tabIndex = 0;
+    item.append(line,row); box.appendChild(item);
+    paintRow(row,r);
+  }
   async function loadHistory() {
-    var seq = ++historySeq, box = $('recent'), more = $('moreGames');
+    var key = page, seq = ++historySeq, box = $('recent'), more = $('moreGames');
+    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); },15000);
     more.hidden = false; more.disabled = true; more.textContent = '加载中…';
     try {
-      var data = await call('game',{game:'hilo',action:'history',before:historyPage});
-      if (seq !== historySeq) return;
+      var data = await call('game',{game:key,action:'history',before:historyPage},controller.signal);
+      if (seq !== historySeq || key !== page) return;
       if (!data.ok) throw new Error(data.error);
-      data.history.forEach(function(r) {
-        var item = el('section','past-game');
-        var line = el('div','round-line', r.wins+' 连中');
-        line.appendChild(el('small','','本金 '+r.stake+' · '+factorText(r.multi)));
-        line.appendChild(el('b',r.paid ? '' : 'loss','领取 '+money(r.paid)));
-        var row = el('div','mini-row'); row.tabIndex = 0;
-        item.appendChild(line); item.appendChild(row);
-        box.appendChild(item); paintRow(row,r);
-      });
-      if (!box.childElementCount) box.textContent = '暂无已结算的对局';
+      data.history.forEach(function (r) { appendHistory(box,key,r); });
+      if (!box.childElementCount) box.appendChild(el('div','history-empty','暂无已结算的游戏'));
       historyPage = data.before;
       more.hidden = !historyPage; more.textContent = '查看更多';
     } catch (err) {
       if (seq === historySeq) more.textContent = '加载失败，点此重试';
     } finally {
+      clearTimeout(timer);
       if (seq === historySeq) more.disabled = false;
     }
   }
+
   var hiloLimit = '—';
   function setLimit() { var n = $('limitCoins'); if (n) n.textContent = hiloLimit; }
   var SHEETS = {
-    rules: { title: 'Hi-Lo 玩法', items: function () { return [
+    hilo: { title: 'Hi-Lo 玩法', items: function () { return [
       '首次猜牌选择下注本金',
       '每次在标准扑克牌（52张牌）中有放回地抽取下一张牌，A最小，K最大',
       '根据上一张牌猜，下一张牌比它高、等或低（经典双选模式只有高或同、低或同），猜对根据倍率翻倍奖金，猜错全部清零',
@@ -2035,25 +2352,32 @@
       '<b>经典双选</b> 只有高或同、低或同两个选项，A和K仍可单猜同点',
       '<b>保留首牌</b> 下一局沿用本局首次下注时的牌'
     ]; } },
-    sense: { title: '猜情愫玩法', items: function () {
-      var list = [
-                  '本游戏配合群中抽卡进行，玩法为猜下次抽到卡的情愫值',
-        '猜小模式中，下次抽到的卡情愫小于（不包括等于）下注情愫判胜；猜大模式中，下次抽到的卡情愫大于下注情愫判胜',
+    sense: { title: '猜情愫玩法', items: function () { return [
+        '本游戏配合群中抽卡进行，玩法为猜下次抽到卡的情愫值',
+        '“猜小”模式中，下次抽到的卡情愫小于（不包括等于）下注情愫判胜；“猜大”模式中，下次抽到的卡情愫大于下注情愫判胜',
         '48、地偶分别下注，结束后回到此界面领取或结束可进行下一轮游戏',
         '群中抽卡情愫范围为1～101%，本游戏下注只支持2～100%，倍率为101/x（猜小）或101/(101-x)（猜大），庄家优势1%',
         '群中抽卡许愿成功的情况情愫+10%，本游戏中不计入此附加情愫',
       '<b>提示</b> 当一个成员已有100%情愫卡时，群中抽卡范围将变为1～成员最高情愫+15%，猜大胜率会有些许增高，本游戏未考虑这一影响'
-      ];
-      if (senseData && senseData.bets) list.push('下注档位：' + senseData.bets.join(' / ') + ' 金币');
-      return list;
-    } },
-    pick: { title: '自选首牌' }, history: { title: '对局历史' }
+    ]; } },
+    keno: { title: '猜卡面（Keno）玩法', items: function () {
+      var pool = kenoData && kenoData.pool;
+      var limit = pool && Number.isInteger(pool.limit) ? '，当前最多' + pool.limit + '人' : '';
+      return [
+        '本游戏配合群中抽卡进行，玩法为猜下<b>五</b>次抽到的卡面成员（仅48）',
+      '可以猜期数、队伍两类选项，多选时满足同类任意一项即可；两类同时选时须都满足，留空的一类不限',
+      '每抽符合人数须少于总人数的1/4' + limit,
+      '根据每抽命中率计算五抽中命中1～5次的概率。各档权重依次为1、4、12、40、100，零中不返还。倍率为0.99×权重/Σ（命中概率×权重）',
+      '<b>提示</b> ，每抽命中率按下注当天的UP锁定，跨天不变，如果符合成员中包括UP，请尽量当天抽完，否则第二天返还率会减少'
+    ]; } },
+    pair: { title: '组合选择' }, pick: { title: '自选首牌' }, history: { title: '游戏历史' }
   };
   function showSheet(kind,button) {
     sheetButton = button;
     var sheet = $('gameRules').querySelector('.game-rules');
     sheet.classList.toggle('history',kind==='history');
     $('pickOptions').hidden = kind !== 'pick';
+    $('pairOptions').hidden = kind !== 'pair';
     $('infoOptions').hidden = !SHEETS[kind].items;
     $('historyOptions').hidden = kind !== 'history';
     $('rulesTitle').textContent = SHEETS[kind].title;
@@ -2066,12 +2390,21 @@
     sheet.scrollTop = 0;
     $('closeRules').focus({preventScroll:true});
     if (kind === 'history') {
-      historyPage = null; $('recent').textContent = ''; loadHistory();
+      $('rulesTitle').textContent = (page === 'sense' ? '猜情愫' : 'Hi-Lo') + ' · 游戏历史';
+      historyPage = null;
+      var box = $('recent'); box.textContent = '';
+      box.classList.toggle('sense-history',page === 'sense');
+      if (page === 'sense' && senseData) {
+        Object.values(senseData.tickets).filter(function (t) { return t.card; })
+          .sort(function (a,b) { return b.card.drawn - a.card.drawn; })
+          .forEach(function (t) { appendHistory(box,'sense',t); });
+      }
+      loadHistory();
     }
   }
   $('moreGames').onclick = loadHistory;
   $('showHistory').onclick = function () { showSheet('history',this); };
-  $('showRules').onclick = function () { showSheet('rules',this); };
+  $('showRules').onclick = function () { showSheet(page,this); };
   $('pick').onclick = function () { showSheet('pick',this); };
   for (let rank=1; rank<=13; rank++) {
     suits.forEach(function (suit,si) {
@@ -2194,7 +2527,8 @@
   renderMain();
   ensureData();
   load().then(function () {
-    if (state && location.hash === '#sense' && (state.games || []).some(function (g) { return g.key === 'sense'; })) setPage('sense');
+    var key = location.hash.slice(1);
+    if (state && gamePages[key] && (state.games || []).some(function (g) { return g.key === key; })) setPage(key);
   });
 })();
 </script>

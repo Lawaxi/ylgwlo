@@ -118,7 +118,6 @@ class Sense:
                             "WHERE user_id=%s AND game_key=%s", (token, total, json.dumps(tickets), uid, self.key))
                 if cur.rowcount != 1:
                     raise RuntimeError("竞猜状态写入失败")
-            history = manager.history_page(cur, uid, self)
             return {"ok": True, "game": self.key, "round": token, "tickets": tickets,
                     "available": available, "bets": list(self.bets), "disabled": disabled,
-                    "stale": stale, "coins": f"{coins:.1f}", "event": event, **history}
+                    "stale": stale, "coins": f"{coins:.1f}", "event": event}

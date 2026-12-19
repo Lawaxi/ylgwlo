@@ -20,14 +20,17 @@ class NeedPortrait(Exception):
 
 
 class GameManager:
-    def __init__(self, db, portrait_loader, disabled="", hilo_bets=None, hilo_limit=1000, card_info=None):
+    def __init__(self, db, portrait_loader, disabled="", hilo_bets=None, hilo_limit=1000, card_info=None,
+                 star_catalog=None, up_recorder=None, keno_up_rate=6):
         from .hilo import HiLo
         from .sense import Sense
+        from .keno import Keno
         self.db = db
         self.games = {}
         self.disabled = {s.strip().lower() for s in str(disabled).replace("，", ",").split(",")}
         self.portrait_loader = portrait_loader
         self.register(Sense(card_info))
+        self.register(Keno(star_catalog, up_recorder, keno_up_rate))
         self.register(HiLo(hilo_bets, hilo_limit))
 
     def register(self, game):
@@ -74,7 +77,7 @@ class GameManager:
     def handle(self, uid, body):
         key, action = body.get("game"), body.get("action")
         game = self.games.get(key) if isinstance(key, str) else None
-        if game and action == "history":
+        if game and action == "history" and getattr(game, "has_history", True):
             before = body.get("before")
             if before is not None and (type(before) is not int or not 0 < before < 2**63):
                 raise GameError("历史页无效")

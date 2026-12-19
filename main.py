@@ -82,6 +82,7 @@ class YlgwloRedeemPlugin(Star):
                 star_catalog=StarCatalog(str(config.get("star_data_file", "star_data.json") or "star_data.json")),
                 names=self.names,
                 up_recorder=self.up_recorder,
+                keno_up_rate=config.get("keno_up_rate", 6),
                 disabled_games=config.get("disabled_games", ""),
                 hilo_bets=hilo_bets,
                 hilo_limit=hilo_limit,

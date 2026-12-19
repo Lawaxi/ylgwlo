@@ -66,8 +66,13 @@
   },
   "disabled_games": {
     "type": "string",
-    "description": "停用游戏的标识，多个用逗号分隔。留空全部启用，sense 关闭猜情愫，hilo 关闭 Hi-Lo。重载后生效。",
+    "description": "停用游戏的标识，多个用逗号分隔。留空全部启用，sense 关闭猜情愫，keno 关闭 48 Keno，hilo 关闭 Hi-Lo。重载后生效。",
     "default": ""
+  },
+  "keno_up_rate": {
+    "type": "float",
+    "description": "48 Keno 使用的每日 UP 直抽概率（百分数），须与主插件 up_rate 一致。关闭 UP 填 0。",
+    "default": 6.0
   },
   "hilo_bets": {
     "type": "string",
