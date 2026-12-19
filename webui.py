@@ -263,7 +263,7 @@ class WebUI:
         return {uid: names.get(qq, qq) for uid, qq in qq_map.items()}
 
     def build_market(self, user_id: int) -> Dict[str, Any]:
-        """当前群里所有「出售中」「求购中」的记录；不区分 48 和地偶，各自统一按显示名字排序"""
+        """当前群里所有「出售中」「求购中」的记录；各自保留 market_list 的挂单时间倒序，同秒按 id 倒序"""
         me = self.db.get_user(user_id)
         if not me:
             return {"ok": False, "error": "账号不存在"}
@@ -273,15 +273,14 @@ class WebUI:
         for o in data["sells"]:
             name, img = self._card_info(o["card_type"], o["wife_id"], o.get("wife_name"))
             sells.append({"id": int(o["id"]), "card_type": int(o["card_type"]), "wife_id": str(o["wife_id"]),
-                          "name": name, "img": img, "sense": int(o["sense"]), "price": fmt_coins(o["price"]),
+                          "name": name, "img": img, "timestamp": int(o["timestamp"]),
+                          "sense": int(o["sense"]), "price": fmt_coins(o["price"]),
                           "user": nick.get(int(o["user_id"]), ""), "mine": int(o["user_id"]) == user_id})
         for o in data["requests"]:
             name, img = self._card_info(o["card_type"], o["wife_id"])
             requests.append({"id": int(o["id"]), "card_type": int(o["card_type"]), "wife_id": str(o["wife_id"]),
-                             "name": name, "img": img, "price": fmt_coins(o["price"]),
+                             "name": name, "img": img, "timestamp": int(o["timestamp"]), "price": fmt_coins(o["price"]),
                              "user": nick.get(int(o["user_id"]), ""), "mine": int(o["user_id"]) == user_id})
-        sells.sort(key=lambda x: (x["name"], x["id"]))
-        requests.sort(key=lambda x: (x["name"], x["id"]))
         return {"ok": True, "threshold": self.threshold, "sells": sells, "requests": requests}
 
     def build_detail(self, user_id: int, card_type: Any, wife_id: Any) -> Tuple[int, Dict[str, Any]]:
