@@ -407,7 +407,8 @@
   .guess small { font:12px/1.2 Arial,sans-serif; white-space:nowrap; }
   .guess.chosen:disabled { opacity:1; outline:2px solid #f2bf60; outline-offset:2px; }
   .guess:not(:disabled):active, .take:not(:disabled):active { transform:translateY(2px); }
-  .poker-front .photo-retry { position:absolute; inset:0; z-index:1; background:var(--nav-tint); color:var(--nav-ink); font-size:12px; padding:0; }
+  .poker-front .plain-suit { position:absolute; inset:0; display:grid; place-items:center; font:clamp(36px,9vh,74px)/1 Georgia,serif; }
+  .mini .plain-suit { font-size:24px; }
   .chip-row { gap:9px; font-size:14px; font-weight:600; }
   .chip-row img { width:20px; height:20px; vertical-align:-4px; }
   .bets { flex:1; display:flex; gap:6px; }
@@ -2034,19 +2035,17 @@
     if (old) old.remove();
     if (!card) return;
     var face = el('div', 'poker-side poker-front' + (card.suit % 2 ? ' red' : ''));
-    var image = el('img');
-    image.alt = ''; image.draggable = false;
-    var url = '../game-photo/' + card.photo;
-    image.onerror = function () {
-      if (!face.isConnected) return;
-      image.hidden = true;
-      var again = el('button','photo-retry','重试');
-      again.onclick = function () {
-        again.remove(); image.hidden = false; image.src = url+'?retry='+Date.now();
-      };
-      face.appendChild(again);
-    };
-    image.src = url; face.appendChild(image);
+    // 旧记录没有成员编号，或成员图片不可用时，保留可识别的普通牌面。
+    var pip = el('span','plain-suit',suits[card.suit]);
+    face.appendChild(pip);
+    if (/^[0-9]{1,12}$/.test(String(card.wid))) {
+      var image = el('img');
+      image.alt = ''; image.draggable = false;
+      image.onload = function () { pip.remove(); };
+      image.onerror = function () { image.remove(); };
+      image.src = '../img/' + encodeURIComponent(card.wid);
+      face.appendChild(image);
+    }
     var corner = el('div', 'corner', ranks[card.rank]);
     corner.appendChild(el('b', '', suits[card.suit]));
     face.appendChild(corner);
@@ -2256,11 +2255,6 @@
       var data = await call('game',body,controller.signal);
       if (!data.ok) {
         if (data.invalid) return;
-        if (data.photoFailed && hand && action !== 'state') {
-          gamePending = false; renderTop();
-          gameText('取图失败，请重试','lose');
-          return;
-        }
         throw new Error(data.error || '同步失败');
       }
       if (data.stale || action === 'state' || (action === 'swap' && data.event.kind === 'swap')) {

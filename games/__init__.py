@@ -11,16 +11,8 @@ class GameError(Exception):
     pass
 
 
-class PhotoError(GameError):
-    pass
-
-
-class NeedPortrait(Exception):
-    """退出事务，在行锁外获取图片，再重新核对局号与余额。"""
-
-
 class GameManager:
-    def __init__(self, db, portrait_loader, disabled="", hilo_bets=None, hilo_limit=1000, card_info=None,
+    def __init__(self, db, disabled="", hilo_bets=None, hilo_limit=1000, card_info=None,
                  star_catalog=None, up_recorder=None, keno_up_rate=6):
         from .hilo import HiLo
         from .sense import Sense
@@ -28,10 +20,9 @@ class GameManager:
         self.db = db
         self.games = {}
         self.disabled = {s.strip().lower() for s in str(disabled).replace("，", ",").split(",")}
-        self.portrait_loader = portrait_loader
         self.register(Sense(card_info))
         self.register(Keno(star_catalog, up_recorder, keno_up_rate))
-        self.register(HiLo(hilo_bets, hilo_limit))
+        self.register(HiLo(hilo_bets, hilo_limit, star_catalog))
 
     def register(self, game):
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", game.key) or game.key in self.games:
@@ -98,16 +89,9 @@ class GameManager:
             return game.handle(self, uid, body, disabled)
         if action == "finish":
             raise GameError("游戏或操作不存在")
-        try:
-            return self._apply(uid, game, action, token, disabled, body, None)
-        except NeedPortrait:
-            pass
-        photo = self.portrait_loader()
-        if not photo:
-            raise PhotoError("取图失败，请重试")
-        return self._apply(uid, game, action, token, disabled, body, photo)
+        return self._apply(uid, game, action, token, disabled, body)
 
-    def _apply(self, uid, game, action, token, disabled, body, photo):
+    def _apply(self, uid, game, action, token, disabled, body):
         key = game.key
         with self.db.game_transaction(uid) as (cur, user):
             if not user:
@@ -123,24 +107,24 @@ class GameManager:
                     raise GameError("游戏已停用")
                 if action != "state":
                     raise GameError("请重新同步")
-                current, stake, state = secrets.token_hex(16), 0, game.initial(photo)
+                current, stake, state = secrets.token_hex(16), 0, game.initial()
                 cur.execute("INSERT INTO redeem_game_sessions (user_id,game_key,round_key,stake,state_json) "
                             "VALUES (%s,%s,%s,0,%s)", (uid, key, current, json.dumps(state)))
             stale = action != "state" and token != current
             if "opening" in state:
                 if disabled:
                     raise GameError("游戏已停用")
-                # 上局结算不依赖下一局取图。首次请求新局时才发首牌。
+                # 首次请求新局时才发首牌。
                 if action != "state" and not stale:
                     raise GameError("请重新同步")
-                state = game.initial(photo, state["opening"])
+                state = game.initial(state["opening"])
                 cur.execute("UPDATE redeem_game_sessions SET state_json=%s WHERE user_id=%s AND game_key=%s",
                             (json.dumps(state), uid, key))
             event = None
             if action != "state" and not stale:
                 paid = None  # None 表示未结束，0 表示本局失败
                 if action == "swap":
-                    state = game.swap(state, body.get("pick"), photo)
+                    state = game.swap(state, body.get("pick"))
                     event = {"kind": "swap"}
                     if stake and game.must_collect(state, stake):
                         paid, event = game.cashout(state, stake)
@@ -155,7 +139,7 @@ class GameManager:
                         raise GameError("本局注额无效")
                     if not stake and coins < bet:
                         raise GameError("金币不足，请重新同步")
-                    state, event, paid = game.play(state, bet, body.get("choice"), photo, body)
+                    state, event, paid = game.play(state, bet, body.get("choice"), body)
                     if not stake:
                         stake = bet
                         coins = self._wallet(cur, uid, coins, -Decimal(stake))

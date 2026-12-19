@@ -81,13 +81,6 @@ CREATE TABLE IF NOT EXISTS up_history (
 """
 
 
-GAME_PORTRAITS_SQL = """
-CREATE TABLE IF NOT EXISTS redeem_game_portraits (
-    photo_key CHAR(64) CHARACTER SET ascii PRIMARY KEY,
-    jpeg MEDIUMBLOB NOT NULL
-) ENGINE=InnoDB
-"""
-
 GAME_SESSIONS_SQL = """
 CREATE TABLE IF NOT EXISTS redeem_game_sessions (
     user_id BIGINT NOT NULL,
@@ -125,7 +118,6 @@ class Database:
         self._ensure_schema()
         self.games_ready = False
         try:
-            self._execute_update(GAME_PORTRAITS_SQL)
             self._execute_update(GAME_SESSIONS_SQL)
             self._execute_update(GAME_ROUNDS_SQL)
             self.games_ready = True
@@ -432,14 +424,6 @@ class Database:
         finally:
             cursor.close()
             conn.close()
-
-    def save_portrait(self, key, data):
-        self._execute_update("INSERT INTO redeem_game_portraits (photo_key,jpeg) VALUES (%s,%s) "
-                             "ON DUPLICATE KEY UPDATE photo_key=photo_key", (key, data))
-
-    def game_portrait(self, key):
-        rows = self._execute_query("SELECT jpeg FROM redeem_game_portraits WHERE photo_key=%s", (key,))
-        return rows[0]["jpeg"] if rows else None
 
     def active_games(self, user_id):
         rows = self._execute_query(

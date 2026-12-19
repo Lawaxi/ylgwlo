@@ -5,8 +5,6 @@
 - token 仅保存在内存中，机器人（进程）不重启则始终有效
 """
 import json
-import hashlib
-from io import BytesIO
 from datetime import date
 import re
 import secrets
@@ -20,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from astrbot.api import logger
 
-from .games import GameManager, GameError, PhotoError
+from .games import GameManager, GameError
 from .database import (
     CARD_TYPES, KIND_OF_TYPE, ST_REQ_CANCEL, ST_REQ_DONE, ST_REQ_OPEN, MarketError, RedeemBlocked,
 )
@@ -88,7 +86,7 @@ class WebUI:
         self.up_recorder = up_recorder  # 每日 UP 记录（UpRecorder），可为 None
         self.notifier = notifier  # 机器人私聊通知（Notifier），可为 None
         self.tokens = TokenStore()
-        self.games = GameManager(db, self._game_portrait, disabled_games, hilo_bets, hilo_limit,
+        self.games = GameManager(db, disabled_games, hilo_bets, hilo_limit,
                                  card_info=self._card_info, star_catalog=star_catalog,
                                  up_recorder=up_recorder, keno_up_rate=keno_up_rate)
         self._server: Optional[ThreadingHTTPServer] = None
@@ -461,46 +459,17 @@ class WebUI:
             for c in r.get("auto_rejected", []):
                 self._notify(c["user_id"], f"【卡牌市场】您对「{name}」的回应被拒绝了（{why}），卡牌已退回您的背包。")
 
-    def _game_portrait(self):
-        """最多尝试五张。验证并留存小图，保证历史牌面不受源站换图影响。"""
-        from PIL import Image, ImageOps
-        ids = self.star_catalog.portrait_candidates() if self.star_catalog else []
-        for attempt in range(5 if ids else 0):
-            sid = ids[attempt % len(ids)]
-            try:
-                result = self.fetch_image(sid, game=True)
-                if not result:
-                    continue
-                with Image.open(BytesIO(result[0])) as photo:
-                    if min(photo.size) < 48 or photo.width * photo.height > 20000000:
-                        raise ValueError("图片尺寸无效")
-                    photo.load()
-                    thumb = ImageOps.exif_transpose(photo).convert("RGB")
-                    thumb.thumbnail((320, 448))
-                    out = BytesIO()
-                    thumb.save(out, "JPEG", quality=87)
-                    data = out.getvalue()
-            except Exception as exc:
-                with self._img_lock:
-                    self._img_cache.pop(sid, None)
-                logger.info(f"【游戏】跳过不可用照片 {sid}: {exc}")
-                continue
-            key = hashlib.sha256(data).hexdigest()
-            self.db.save_portrait(key, data)
-            return key
-        raise PhotoError("取图失败，请重试")
-
-    def fetch_image(self, wife_id: str, game=False) -> Optional[Tuple[bytes, str]]:
+    def fetch_image(self, wife_id: str) -> Optional[Tuple[bytes, str]]:
         """代理拉取成员照片（源站需要 Referer），带内存缓存；失败返回 None"""
         now = time.time()
         with self._img_lock:
             hit = self._img_cache.get(wife_id)
-            if hit and (hit[1] is not None or (not game and now - hit[0] < 600)):
+            if hit and (hit[1] is not None or now - hit[0] < 600):
                 return hit[1]
         result: Optional[Tuple[bytes, str]] = None
         try:
             import requests
-            resp = requests.get(IMAGE_API.format(wife_id), headers=IMAGE_HEADERS, timeout=(2, 3) if game else 5)
+            resp = requests.get(IMAGE_API.format(wife_id), headers=IMAGE_HEADERS, timeout=5)
             ctype = resp.headers.get("Content-Type", "image/jpeg")
             if resp.status_code == 200 and ctype.startswith("image/") and resp.content:
                 result = (resp.content, ctype)
@@ -615,11 +584,6 @@ def _make_handler(webui: WebUI):
                 if len(parts) == 2 and parts[0] == "static" and parts[1] in STATIC_FILES:
                     data = (WEB_DIR / STATIC_FILES[parts[1]]).read_bytes()
                     return self._send(200, data, "image/webp", {"Cache-Control": "public, max-age=86400"})
-                if len(parts) == 2 and parts[0] == "game-photo" and re.fullmatch(r"[0-9a-f]{64}", parts[1]):
-                    data = webui.db.game_portrait(parts[1])
-                    if not data:
-                        return self._text(404, "no image")
-                    return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=31536000, immutable"})
                 if len(parts) == 2 and parts[0] == "img" and parts[1].isdigit() and len(parts[1]) <= 12:
                     img = webui.fetch_image(parts[1])
                     if img is None:
@@ -652,8 +616,6 @@ def _make_handler(webui: WebUI):
                         return self._json(503, {"ok": False, "error": "游戏暂不可用，请联系管理员检查建表权限"})
                     try:
                         code, data = 200, webui.games.handle(uid, body)
-                    except PhotoError as e:
-                        code, data = 503, {"ok": False, "photoFailed": True, "error": str(e)}
                     except GameError as e:
                         code, data = 400, {"ok": False, "error": str(e)}
                 elif parts[2] == "entry":
