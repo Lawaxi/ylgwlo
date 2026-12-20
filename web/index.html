@@ -413,11 +413,12 @@
   }
   .playing > .panel-head { flex-wrap:nowrap; margin: 0 0 10px; padding: 0; border: 0; height: 34px; flex: none; }
   .hilo {
+    position:relative; --score-height:42px;
     flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr);
     grid-template-rows:38px minmax(0,1fr) 124px 64px 49px;
     gap:10px; font-variant-numeric:tabular-nums; user-select:none; -webkit-user-select:none;
   }
-  .felt { position:relative; isolation:isolate; display:grid; grid-template-rows:42px minmax(0,1fr) 32px; }
+  .felt { position:relative; isolation:isolate; display:grid; grid-template-rows:var(--score-height) minmax(0,1fr) 32px; }
   .deal { min-height: 0; display: flex; align-items: center; justify-content: center; gap: clamp(22px,7vw,48px); position: relative; }
   .slot { height:100%; max-height:min(194px, 45vw); width:40%; max-width:144px; display:flex; flex-direction:column; align-items:center; }
   .between { position: absolute; top: calc(50% - 8px); width: 17px; height: 17px; color: #bfd3f6; }
@@ -461,6 +462,26 @@
   .game-tools { gap:3px; }
   .game-tools button { gap:4px; color:var(--nav-ink); font-size:13px; padding:7px; background:none; }
   .game-tools .icon { width:16px; height:16px; color:inherit; }
+  /* 未拖动时浮在牌桌右上方，拖动后以整个 Hi-Lo 区域为边界。 */
+  .hilo-net {
+    position:absolute; grid-row:2 / 3; top:calc(var(--score-height) + 4px); right:12px; z-index:6;
+    display:grid; justify-items:center; width:max-content;
+    cursor:grab; touch-action:none; -webkit-touch-callout:none;
+    min-width:76px; padding:4px 8px; border-radius:11px; border:1px solid var(--line);
+    background:var(--card); box-shadow:0 3px 12px #152e532b; white-space:nowrap;
+  }
+  .hilo:has(#finish:not([hidden])) .hilo-net:not(.moved) { top:0; }
+  .hilo-net > * { pointer-events:none; }
+  .hilo-net.dragging { cursor:grabbing; box-shadow:0 5px 18px #152e5340; }
+  .hilo-net.moved {
+    grid-row:auto; left:var(--net-x); top:var(--net-y); right:auto;
+    transform:translate(calc(0% - var(--net-x)), calc(0% - var(--net-y)));
+  }
+  .hilo-net small { color:var(--muted); font-size:11px; line-height:14px; }
+  .hilo-net span { display:flex; align-items:center; gap:3px; font-size:14px; line-height:17px; }
+  .hilo-net img { width:15px; height:15px; }
+  .hilo-net .gain { color:var(--green-ink); }
+  .hilo-net .loss { color:var(--red-ink); }
   .prefs { gap:20px; justify-content:center; font-size:13px; color:var(--text); background:var(--bg); border-radius:12px; }
   .prefs label { gap:7px; cursor:pointer; height:100%; }
   .prefs input { appearance:none; -webkit-appearance:none; width:31px; height:18px; background:var(--gray); border-radius:15px; margin:0; padding:2px; cursor:pointer; }
@@ -535,8 +556,10 @@
   #gameRetry { white-space:nowrap; background:var(--nav-tint); color:var(--nav-ink); }
   .guess:disabled { opacity:.52; }
   @media (max-height: 700px) {
-    .hilo { gap:6px; grid-template-rows:32px minmax(0,1fr) 106px 56px 42px; --mini:49px; }
-    .felt { grid-template-rows:32px minmax(0,1fr) 26px; }
+    .hilo { --score-height:32px; gap:6px; grid-template-rows:32px minmax(0,1fr) 106px 56px 42px; --mini:49px; }
+    .felt { grid-template-rows:var(--score-height) minmax(0,1fr) 26px; }
+    .hilo-net { padding-block:2px; }
+    .hilo-net small { font-size:10px; line-height:12px; }
     .corner { font-size:15px; min-width:18px; padding:2px; }
     .verdict { font-size:12px; }
     .playing > .panel-head { height:30px; margin-bottom:6px; }
@@ -548,6 +571,8 @@
     .guess strong { font-size:14px; }
     .guess small { font-size:10.5px; letter-spacing:-.2px; }
     .chip-row { gap:5px; font-size:13px; }
+    .hilo-net { min-width:68px; padding-inline:5px; }
+    .hilo-net span { font-size:12px; }
     .prefs { gap:12px; }
     #combo, #swapCard { font-size:11px; }
     .trail { gap:5px; }
@@ -818,6 +843,10 @@
           <span id="gameMsg">正在发牌…</span><button id="gameRetry" hidden>重新同步</button>
         </div>
       </div>
+      <aside id="hiloFloat" class="hilo-net" role="status" aria-atomic="true">
+        <small>最近盈亏</small>
+        <span><img draggable="false" src="../static/primogem.webp" alt="金币"><b id="hiloNet">0.0</b></span>
+      </aside>
       <div class="trail"><b>本局</b><div id="pathCards" class="mini-row" tabindex="0" aria-label="本局牌列"></div></div>
       <div class="guesses" id="guesses">
         <button class="guess" id="guessHigh" disabled><strong>高</strong><small></small></button>
@@ -2185,6 +2214,45 @@
 
   /* ---------- 游戏 / Hi-Lo ---------- */
   var hand = null, gameBet = null;
+  function enableHiloDrag(box, board) {
+    var drag = null;
+    // 按可移动距离的比例定位，旋转屏幕或金额变宽时仍在面板内。
+    function percent(offset, space) {
+      return (space > 0 ? Math.max(0, Math.min(1, offset / space)) * 100 : 0) + '%';
+    }
+    box.addEventListener('pointerdown', function (e) {
+      if (drag || !e.isPrimary || e.button !== 0) return;
+      var rect = box.getBoundingClientRect();
+      box.setPointerCapture(e.pointerId);
+      drag = { id:e.pointerId, dx:e.clientX - rect.left, dy:e.clientY - rect.top };
+      box.classList.add('dragging');
+    });
+    box.addEventListener('pointermove', function (e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      var area = board.getBoundingClientRect(), rect = box.getBoundingClientRect();
+      box.style.setProperty('--net-x', percent(e.clientX - drag.dx - area.left, area.width - rect.width));
+      box.style.setProperty('--net-y', percent(e.clientY - drag.dy - area.top, area.height - rect.height));
+      box.classList.add('moved');
+    });
+    function stop(e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      drag = null;
+      box.classList.remove('dragging');
+    }
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (type) {
+      box.addEventListener(type, stop);
+    });
+  }
+  enableHiloDrag($('hiloFloat'), $('hilo'));
+
+  // 当前页面内累计，按十分之一金币计算。只在本窗口收到本局结算时调用。
+  var hiloNet10 = 0;
+  function recordHiloResult(ev) {
+    hiloNet10 += ev.paid - ev.stake * 10;
+    var amount = $('hiloNet');
+    amount.textContent = (hiloNet10 > 0 ? '+' : '') + money(hiloNet10);
+    amount.className = hiloNet10 > 0 ? 'gain' : hiloNet10 < 0 ? 'loss' : '';
+  }
   var ranks = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
   var suits = ['♠', '♥', '♣', '♦'];
   function gameText(text, kind) {
@@ -2350,7 +2418,8 @@
     gameText(msg);
   }
   function setChips(data) {
-    if (!data.bets.includes(gameBet) || (!data.stake && Number(data.coins)<gameBet)) gameBet = data.bets[0];
+    if (data.stake) gameBet = data.stake;
+    else if (!data.bets.includes(gameBet) || Number(data.coins) < gameBet) gameBet = data.bets[0];
     gameChips('gameBets',data.bets,gameBet,true,function (n) { gameBet = n; gameControls(); });
   }
   function deal(data) {
@@ -2369,6 +2438,7 @@
   function endRound(data) {
     var ev = data.event, lost = ev.kind === 'loss';
     hand = data; finished = true; trail(ev);
+    recordHiloResult(ev);
     $('finish').className = lost ? 'round-result lost' : 'round-result';
     $('finishTitle').textContent = lost ? '本局结束' : ev.kind === 'auto' ? '已自动领取' : '已领取';
     $('finishAmount').textContent = lost ? '×0' : money(ev.paid)+' 金币';
@@ -2455,7 +2525,7 @@
   $('gameRetry').onclick = function () { gameRequest(); };
   $('newRound').onclick = function () {
     if (hand.disabled) { setPage('48'); return; }
-    gameBet = hand.bets[0]; finished = false; hand = null;
+    finished = false; hand = null;
     $('finish').hidden = $('newRound').hidden = true;
     $('chipRow').hidden = false;
     $('pathCards').textContent = '';
