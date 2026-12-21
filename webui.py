@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 from astrbot.api import logger
 
 from .games import GameManager, GameError, ImageUnavailable
+from .rewards import RewardManager
 from .database import (
     CARD_TYPES, KIND_OF_TYPE, ST_REQ_CANCEL, ST_REQ_DONE, ST_REQ_OPEN, MarketError, RedeemBlocked,
 )
@@ -91,6 +92,7 @@ class WebUI:
         self.up_recorder = up_recorder  # 每日 UP 记录（UpRecorder），可为 None
         self.notifier = notifier  # 机器人私聊通知（Notifier），可为 None
         self.tokens = TokenStore()
+        self.rewards = RewardManager(db, getattr(up_recorder, "tz", None))
         self.games = GameManager(db, disabled_games, hilo_bets, hilo_limit,
                                  card_info=self._card_info, star_catalog=star_catalog,
                                  up_recorder=up_recorder, keno_up_rate=keno_up_rate,
@@ -630,6 +632,18 @@ def _make_handler(webui: WebUI):
                         return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                     by = (parse_qs(urlsplit(self.path).query).get("by") or ["period"])[0]
                     return self._json(200, webui.build_star48_view(uid, by))
+                if len(parts) == 2 and parts[0] == "reward":
+                    if self._user_from_token(parts[1]) is None:
+                        return self._invalid_page()
+                    html = (WEB_DIR / "reward.html").read_bytes()
+                    return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+                if len(parts) == 3 and parts[0] == "api" and parts[2] == "rewards":
+                    uid = self._user_from_token(parts[1])
+                    if uid is None:
+                        return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
+                    if not webui.db.rewards_ready:
+                        return self._json(503, {"ok": False, "error": "奖励暂不可用，请联系管理员检查建表权限"})
+                    return self._json(200, {"ok": True, "rewards": webui.rewards.listing(uid)})
                 if len(parts) == 2 and parts[0] == "static" and parts[1] in SHARED_FILES:
                     data = (WEB_DIR / parts[1]).read_bytes()
                     return self._send(200, data, SHARED_FILES[parts[1]], {"Cache-Control": "no-cache"})
@@ -651,7 +665,7 @@ def _make_handler(webui: WebUI):
         def do_POST(self):
             try:
                 parts = [p for p in urlsplit(self.path).path.split("/") if p]
-                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem", "lock", "game") + MARKET_ACTIONS:
+                if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("entry", "redeem", "lock", "game", "claim") + MARKET_ACTIONS:
                     return self._text(404, "Not Found")
                 uid = self._user_from_token(parts[1])
                 if uid is None:
@@ -674,6 +688,10 @@ def _make_handler(webui: WebUI):
                         code, data = 503, {"ok": False, "imageUnavailable": True, "error": str(e)}
                     except GameError as e:
                         code, data = 400, {"ok": False, "error": str(e)}
+                elif parts[2] == "claim":
+                    if not webui.db.rewards_ready:
+                        return self._json(503, {"ok": False, "error": "奖励暂不可用"})
+                    code, data = webui.rewards.claim(uid, str(body.get("type", "")))
                 elif parts[2] == "entry":
                     code, data = webui.exchange_entry(uid)
                 elif parts[2] == "lock":

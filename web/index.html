@@ -185,6 +185,7 @@
       <g id="iconSense"><path d="M12 21C9 18.7 2 13.6 2 8a5.4 5.4 0 0 1 10-2.6A5.4 5.4 0 0 1 22 8c0 5.6-7 10.7-10 13Z"/><path d="M5.6 11.5H9L11 8l2.3 6.2 1.8-3.4H18"/></g>
       <g id="iconKeno"><rect x="2.5" y="2.5" width="19" height="19" rx="4"/><path d="m6 7.6 1.5 1.5 3-3M14 8h3M7 15h2m4 .5 1.5 1.5 3.5-4"/></g>
       <g id="iconHiLo"><path d="M8.5 18.5 6 19.2a2 2 0 0 1-2.4-1.5L1.4 6.8a2 2 0 0 1 1.5-2.4l7.3-1.6A2 2 0 0 1 12.6 4l.4 1.4"/><g transform="rotate(10 15 13)"><rect x="8.8" y="5.3" width="12.6" height="16.5" rx="2"/><path fill="currentColor" stroke="none" d="m15.1 8.5 3.7 5-3.7 5-3.7-5z"/></g></g>
+      <g id="iconReward"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8S10 3 7.5 4 8 8 12 8Zm0 0s2-5 4.5-4-.5 4-4.5 4Z"/></g>
       <g id="iconMarket"><path d="M4 11v9h16v-9M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 8ZM9 20v-6h6v6"/></g>
       <g id="iconGroup"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v1a6 6 0 0 0 5 6m11-7h4v1a6 6 0 0 1-5 6M12 14v5m-5 2h10m-8 0 1-2h4l1 2"/></g>
       <g id="lockBody"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M12 14.5v2"/></g>
@@ -228,6 +229,11 @@
           <button data-page="sense"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconSense"/></svg>猜情愫</button>
           <button data-page="keno"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconKeno"/></svg>猜卡面（Keno）</button>
           <button data-page="hilo"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconHiLo"/></svg>Hi-Lo</button>
+        </div>
+        <hr>
+        <div role="group" aria-labelledby="navRewards">
+          <div class="nav-heading" id="navRewards">奖励</div>
+          <button data-page="reward"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#iconReward"/></svg>奖励</button>
         </div>
       </div>
     </nav>
@@ -741,6 +747,7 @@
   }
   function setPage(p) {
     if (p === page) return;
+    if (p === 'reward') { location.href = '../reward/' + token; return; }
     if (CARD_PAGES.indexOf(p) < 0) { location.href = '../g/' + token + '#' + p; return; }   // 游戏在单独的页面
     history.replaceState(null, '', location.pathname + location.search + (p === '48' ? '' : '#' + p));
     if (p === 'market') { market = null; marketFilter = 'all'; }

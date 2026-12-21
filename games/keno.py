@@ -131,7 +131,7 @@ class Keno:
         cur.execute(f"SELECT COALESCE(MAX(id),0) AS last_id FROM {table} WHERE user_id=%s", (uid,))
         t = {"stake": bet, "period": body.get("period", []), "team": body.get("team", []),
              "ids": [m["wid"] for m in picked], "weight": sum(m["weight"] for m in picked),
-             "size": pool["size"], "rate": str(self.rate), "day": day, "up": up,
+             "size": pool["size"], "rate": str(self.rate), "day": day, "up": up, "placed": int(time.time()),
              "last": int(cur.fetchone()["last_id"]), "cards": []}
         # 将整张赔率表的精确分数写入当前局，跨日、重启和配置变化均不重新报价。
         chance = probability(t)
@@ -205,6 +205,13 @@ class Keno:
                 if t["paid"]:
                     coins = manager._wallet(cur, uid, coins, Decimal(t["paid"])/10)
                 event = {"paid": t["paid"], "hits": sum(c["hit"] for c in t["cards"])}
+                # 与猜情愫一样，结束时把整张注单存入记录表（前端不展示）
+                credit = Decimal(t["paid"])/10
+                cur.execute("INSERT INTO redeem_game_rounds "
+                            "(user_id,game_key,round_key,bet,net,balance,result_json) "
+                            "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                            (uid, self.key, token, t["stake"], credit - t["stake"], coins,
+                             json.dumps(dict(t, hits=event["hits"]), ensure_ascii=False)))
                 previous = {axis: t[axis] for axis in ("period", "team")}
                 t, changed = {}, True
             elif action == "state" and available and t and "paid" not in t:
