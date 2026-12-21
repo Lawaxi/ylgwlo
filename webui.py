@@ -29,6 +29,10 @@ STATIC_FILES = {
     "primogem.webp": "Item_Primogem.webp",
     "fate.webp": "Item_Intertwined_Fate.webp",
 }
+SHARED_FILES = {
+    "common.css": "text/css; charset=utf-8",
+    "common.js": "application/javascript; charset=utf-8",
+}
 KINDS = ("48", "idol")  # 卡牌类型：48 / 地偶
 IMAGE_API = "https://www.snh48.com/images/member/zp_{}.jpg"
 IMAGE_HEADERS = {
@@ -127,11 +131,11 @@ class WebUI:
 
     # ---------------- 业务 ----------------
 
-    def build_state(self, user_id: int) -> Optional[Dict[str, Any]]:
+    def build_state(self, user_id: int, lite: bool = False) -> Optional[Dict[str, Any]]:
         user = self.db.get_user(user_id)
         if not user:
             return None
-        cards = self.db.get_unredeemed_cards(user_id)
+        cards = [] if lite else self.db.get_unredeemed_cards(user_id)   # 游戏页不需要背包和求购提醒
         return {
             "ok": True,
             "games": self.games.listing(user_id),
@@ -142,7 +146,7 @@ class WebUI:
             "threshold": self.threshold,
             "tax_rate": float(getattr(self.db, "tax_rate", 4)),
             "pending": [{"request_id": int(p["id"]), "name": self._card_info(p["card_type"], p["wife_id"])[0],
-                         "count": int(p["cnt"])} for p in self.db.get_pending_for_requester(user_id)],
+                         "count": int(p["cnt"])} for p in ([] if lite else self.db.get_pending_for_requester(user_id))],
             "cards": [
                 {
                     "id": int(c["id"]),
@@ -601,16 +605,17 @@ def _make_handler(webui: WebUI):
                     build = webui.build_request_view if parts[2] == "request" else webui.build_request_cards
                     code, data = build(uid, int(rid))
                     return self._json(code, data)
-                if len(parts) == 2 and parts[0] == "w":
+                if len(parts) == 2 and parts[0] in ("w", "g"):   # w=卡牌页，g=游戏页
                     if self._user_from_token(parts[1]) is None:
                         return self._invalid_page()
-                    html = (WEB_DIR / "index.html").read_bytes()
+                    html = (WEB_DIR / ("index.html" if parts[0] == "w" else "game.html")).read_bytes()
                     return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
                 if len(parts) == 3 and parts[0] == "api" and parts[2] == "state":
                     uid = self._user_from_token(parts[1])
                     if uid is None:
                         return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
-                    state = webui.build_state(uid)
+                    lite = parse_qs(urlsplit(self.path).query).get("lite") == ["1"]
+                    state = webui.build_state(uid, lite)
                     if state is None:
                         return self._json(404, {"ok": False, "error": "账号不存在"})
                     return self._json(200, state)
@@ -625,6 +630,9 @@ def _make_handler(webui: WebUI):
                         return self._json(404, {"ok": False, "invalid": True, "error": "链接无效或已失效"})
                     by = (parse_qs(urlsplit(self.path).query).get("by") or ["period"])[0]
                     return self._json(200, webui.build_star48_view(uid, by))
+                if len(parts) == 2 and parts[0] == "static" and parts[1] in SHARED_FILES:
+                    data = (WEB_DIR / parts[1]).read_bytes()
+                    return self._send(200, data, SHARED_FILES[parts[1]], {"Cache-Control": "no-cache"})
                 if len(parts) == 2 and parts[0] == "static" and parts[1] in STATIC_FILES:
                     data = (WEB_DIR / STATIC_FILES[parts[1]]).read_bytes()
                     return self._send(200, data, "image/webp", {"Cache-Control": "public, max-age=86400"})
