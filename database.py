@@ -1,4 +1,5 @@
 import pymysql
+import re
 from dbutils.pooled_db import PooledDB
 from typing import List, Dict, Any, Optional
 
@@ -18,6 +19,10 @@ class Database:
             config = DEFAULT_DATABASE_CONFIG.copy()
         
         self.config = config
+        name = config.get("cooldown_table", "lottery_cooldown")
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", name):
+            raise ValueError("Invalid cooldown table name")
+        self.cooldown_table = f"`{name}`"
         self.pool = self._create_pool()
         self._init_tables()
     
@@ -132,7 +137,9 @@ class Database:
             qq VARCHAR(64) NOT NULL,
             target VARCHAR(100) NOT NULL,
             remaining_tries INT DEFAULT 10,
-            UNIQUE KEY group_qq_wish (group_id, qq)
+            status TINYINT NOT NULL DEFAULT 0,
+            last_record_id INT DEFAULT NULL,
+            KEY group_qq_wish_history (group_id, qq, status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """
 
@@ -153,6 +160,15 @@ class Database:
                 "ALTER TABLE idol_lottery_records ADD COLUMN redeemed TINYINT(1) NOT NULL DEFAULT 0"
             )
         self._execute_update(wish_table)
+        for column, definition in (("status", "TINYINT NOT NULL DEFAULT 0"), ("last_record_id", "INT DEFAULT NULL")):
+            if not self._execute_query("SHOW COLUMNS FROM idol_wishes LIKE %s", (column,)):
+                self._execute_update(f"ALTER TABLE idol_wishes ADD COLUMN {column} {definition}")
+        if self._execute_query("SHOW INDEX FROM idol_wishes WHERE Key_name = 'group_qq_wish'"):
+            self._execute_update("ALTER TABLE idol_wishes DROP INDEX group_qq_wish, ADD INDEX group_qq_wish_history (group_id, qq, status)")
+        self._execute_update(f"""CREATE TABLE IF NOT EXISTS {self.cooldown_table} (
+            user_id INT PRIMARY KEY, last_time BIGINT NOT NULL DEFAULT 0,
+            first_used TINYINT NOT NULL DEFAULT 0
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""")
         print("【成功】所有数据库表结构检查/初始化顺利完成！")
 
     def get_user_id_by_numbers(self, group_id: str, qq: str) -> int:
@@ -241,7 +257,7 @@ class Database:
         wife_name: str,
         sense: int,
         is_wish: bool = False
-    ) -> bool:
+    ) -> int:
         """添加抽奖记录，参数顺序与 Handler 一致"""
         import time
     
@@ -250,7 +266,7 @@ class Database:
         (user_id, group_id, wife_id, wife_name, sense, is_wish, timestamp)
         VALUES (%s, %s, %s, %s, %s, %s, %s)
         """
-        return self._execute_update(sql, (
+        return self._insert_id(sql, (
             internal_user_id,
             str(group_id),
             str(wife_id),
@@ -258,7 +274,7 @@ class Database:
             sense,
             1 if is_wish else 0,
             int(time.time())
-        )) > 0
+        ))
     
     
     def get_max_sense_record(
@@ -335,24 +351,60 @@ class Database:
         """
         return self._execute_query(sql, (str(group_id), bring_threshold))
     
-    def get_all_wishes(self) -> List[Dict[str, Any]]:
-        sql = "SELECT * FROM idol_wishes"
-        return self._execute_query(sql)
-        
-    def add_or_update_wish(self, group_id: str, qq: str, target: str, remaining_tries: int = 10) -> bool:
-        """保存或更新用户的许愿状态到数据库"""
-        sql = """
-        INSERT INTO idol_wishes (group_id, qq, target, remaining_tries)
-        VALUES (%s, %s, %s, %s)
-        ON DUPLICATE KEY UPDATE target = VALUES(target), remaining_tries = VALUES(remaining_tries)
-        """
-        return self._execute_update(sql, (str(group_id), str(qq), target, remaining_tries)) > 0
+    def _insert_id(self, sql, args):
+        conn = self.pool.connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(sql, args)
+                record_id = cursor.lastrowid
+            conn.commit()
+            return record_id
+        finally:
+            conn.close()
 
-    def remove_wish(self, group_id: str, qq: str) -> bool:
-        """当许愿完成或次数用尽时，从数据库中删除"""
-        sql = "DELETE FROM idol_wishes WHERE group_id = %s AND qq = %s"
-        return self._execute_update(sql, (str(group_id), str(qq))) > 0
-    
+    def get_all_wishes(self):
+        return self._execute_query("SELECT * FROM idol_wishes WHERE status = 0")
+
+    def add_or_update_wish(self, group_id, qq, target, remaining_tries=10):
+        args = (str(group_id), str(qq))
+        if self._execute_query("SELECT id FROM idol_wishes WHERE group_id=%s AND qq=%s AND status=0", args):
+            return self._execute_update("UPDATE idol_wishes SET target=%s, remaining_tries=%s WHERE group_id=%s AND qq=%s AND status=0", (target, remaining_tries, *args)) > 0
+        return self._execute_update("INSERT INTO idol_wishes (group_id, qq, target, remaining_tries) VALUES (%s,%s,%s,%s)", (*args, target, remaining_tries)) > 0
+
+    def update_wish_result(self, group_id, qq, remaining_tries, status, record_id):
+        return self._execute_update("UPDATE idol_wishes SET remaining_tries=%s, status=%s, last_record_id=%s WHERE group_id=%s AND qq=%s AND status=0", (remaining_tries, status, record_id, str(group_id), str(qq))) > 0
+
+    def remove_wish(self, group_id, qq):
+        # Compatibility with older handlers; use update_wish_result for exact outcome.
+        return self._execute_update("UPDATE idol_wishes SET status=1 WHERE group_id=%s AND qq=%s AND status=0", (str(group_id), str(qq))) > 0
+
+    def claim_draw(self, user_id, now, reset_at, cooldown=7200):
+        # Row lock serializes draws across both plugins sharing this table.
+        conn = self.pool.connection()
+        try:
+            conn.begin()
+            with conn.cursor(pymysql.cursors.DictCursor) as cursor:
+                cursor.execute(f"INSERT IGNORE INTO {self.cooldown_table} (user_id) VALUES (%s)", (user_id,))
+                cursor.execute(f"SELECT last_time, first_used, last_time < %s AS expired FROM {self.cooldown_table} WHERE user_id=%s FOR UPDATE", (reset_at, user_id))
+                row = cursor.fetchone()
+                last = row['last_time']
+                if row['expired'] or not row['first_used'] or now-last >= cooldown:
+                    used = 0 if row['expired'] else 1
+                    cursor.execute(f"UPDATE {self.cooldown_table} SET last_time=%s, first_used=%s WHERE user_id=%s", (now, used, user_id))
+                    result = (True, now if used else 0)
+                else:
+                    result = (False, last)
+            conn.commit()
+            return result
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def reset_draw(self, user_id):
+        self._execute_update(f"DELETE FROM {self.cooldown_table} WHERE user_id=%s", (user_id,))
+
     def close(self):
         """关闭数据库连接池"""
         if self.pool:
