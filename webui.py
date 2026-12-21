@@ -6,7 +6,9 @@
 """
 import json
 from io import BytesIO
-from datetime import date
+from collections import Counter
+from contextlib import closing
+from datetime import date, datetime, timedelta
 import re
 import secrets
 import threading
@@ -21,6 +23,7 @@ from astrbot.api import logger
 
 from .games import GameManager, GameError, ImageUnavailable
 from .rewards import RewardManager
+from .up_recorder import UpRecorder, get_tz
 from .database import (
     CARD_TYPES, KIND_OF_TYPE, ST_REQ_CANCEL, ST_REQ_DONE, ST_REQ_OPEN, MarketError, RedeemBlocked,
 )
@@ -77,10 +80,139 @@ class TokenStore:
             return self._by_token.get(token)
 
 
+class AccountFeed:
+    """只查正在看页面的账号。同一账号的多个窗口共用一次查询，不占用长时间数据库连接。"""
+
+    INTERVAL = 2
+    HEARTBEAT = 20
+
+    def __init__(self, db, recorder, table, idol_table):
+        self.db = db
+        self.clock = recorder or UpRecorder(db, tz=get_tz("Asia/Shanghai"))
+        table = str(table or "").strip() or "lottery_cooldown"
+        idol_table = str(idol_table or "").strip() or table
+        self.tables = {"48": table}
+        if idol_table != table:
+            self.tables["idol"] = idol_table
+        for name in self.tables.values():
+            if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", name):
+                raise ValueError("冷却表名只能由 1 到 64 位字母、数字或下划线组成")
+        self._retry = {}
+        self._clients = Counter()
+        self._states = {}
+        self._changed = threading.Condition()
+        self._wake = threading.Event()
+        self._closed = False
+
+    @staticmethod
+    def _draw(row, now, start, end):
+        # 与抽卡插件一致。重置后首抽仍可立刻再抽，额外抽奖次数不影响免费冷却。
+        last = int(row["last_time"]) if row else 0
+        due = last + 7200
+        if not row or not int(row["first_used"]) or last < start or due <= now:
+            return {"last_time": last, "until": 0, "reset": False}
+        return {"last_time": last, "until": min(due, end), "reset": due > end}
+
+    def _read(self, ids):
+        marks = ",".join(["%s"] * len(ids))
+        rows = {}
+        with self.db._transaction() as cur:
+            cur.execute(f"SELECT id, coins, entries FROM users WHERE id IN ({marks})", ids)
+            users = cur.fetchall()
+            for kind, table in self.tables.items():
+                if time.monotonic() < self._retry.get(kind, 0):
+                    continue
+                try:
+                    cur.execute(f"SELECT user_id, last_time, first_used FROM `{table}` "
+                                f"WHERE user_id IN ({marks})", ids)
+                    rows[kind] = {int(r["user_id"]): r for r in cur.fetchall()}
+                except Exception as exc:
+                    # 抽卡插件尚未建表时仍然更新余额，稍后再尝试读取冷却。
+                    self._retry[kind] = time.monotonic() + 30
+                    logger.warning(f"【兑换WebUI】无法读取冷却表 {table}，30 秒后重试：{exc}")
+
+        now = time.time()
+        day = datetime.fromtimestamp(now, self.clock.tz).date()
+        start, end = self.clock.window(day)
+        if now < start:
+            start, end = self.clock.window(day - timedelta(days=1))
+        states = {}
+        for user in users:
+            uid = int(user["id"])
+            draws = {kind: self._draw(rows[kind].get(uid), now, start, end) if kind in rows else None
+                     for kind in self.tables}
+            states[uid] = {"coins": fmt_coins(user["coins"]), "entries": int(user["entries"]), "draws": draws}
+        return states
+
+    def run(self):
+        while True:
+            self._wake.clear()
+            with self._changed:
+                if self._closed:
+                    return
+                ids = tuple(self._clients)
+            if not ids:
+                self._wake.wait()
+                continue
+            try:
+                states = self._read(ids)
+            except Exception as exc:
+                logger.warning(f"【兑换WebUI】账号同步失败：{exc}")
+                self._wake.wait(5)
+                continue
+            with self._changed:
+                changed = False
+                for uid in ids:
+                    data = states.get(uid) or {"invalid": True, "error": "账号不存在"}
+                    if uid in self._clients and self._states.get(uid) != data:
+                        self._states[uid] = data
+                        changed = True
+                if changed:
+                    self._changed.notify_all()
+            self._wake.wait(self.INTERVAL)
+
+    def messages(self, uid):
+        with self._changed:
+            self._clients[uid] += 1
+            if self._clients[uid] == 1:
+                self._wake.set()
+        previous = None
+        try:
+            while True:
+                with self._changed:
+                    self._changed.wait_for(lambda: self._closed or self._states.get(uid) != previous,
+                                           timeout=self.HEARTBEAT)
+                    if self._closed:
+                        return
+                    data = self._states.get(uid)
+                # 在锁外写网络。时间戳只在发送时补上，倒计时不产生逐秒推送。
+                if data == previous:
+                    yield b": ping\n\n"
+                    continue
+                previous = data
+                payload = dict(data, server_ms=int(time.time() * 1000))
+                yield ("data: " + json.dumps(payload, separators=(",", ":")) + "\n\n").encode("utf-8")
+                if data.get("invalid"):
+                    return
+        finally:
+            with self._changed:
+                self._clients[uid] -= 1
+                if not self._clients[uid]:
+                    del self._clients[uid]
+                    self._states.pop(uid, None)
+
+    def stop(self):
+        with self._changed:
+            self._closed = True
+            self._changed.notify_all()
+            self._wake.set()
+
+
 class WebUI:
     def __init__(self, db, host: str = "0.0.0.0", port: int = 5052, root: str = "",
                  entry_cost: int = 20, threshold: int = 80, catalog=None, star_catalog=None, names=None, up_recorder=None, notifier=None,
-                 disabled_games="", hilo_bets=None, hilo_limit=1000, keno_up_rate=6):
+                 disabled_games="", hilo_bets=None, hilo_limit=1000, keno_up_rate=6,
+                 cooldown_table="lottery_cooldown", idol_cooldown_table=""):
         self.db = db
         self.host = host
         self.port = int(port)
@@ -93,6 +225,7 @@ class WebUI:
         self.up_recorder = up_recorder  # 每日 UP 记录（UpRecorder），可为 None
         self.notifier = notifier  # 机器人私聊通知（Notifier），可为 None
         self.tokens = TokenStore()
+        self.accounts = AccountFeed(db, up_recorder, cooldown_table, idol_cooldown_table)
         self.rewards = RewardManager(db, getattr(up_recorder, "tz", None))
         self.games = GameManager(db, disabled_games, hilo_bets, hilo_limit,
                                  card_info=self._card_info, star_catalog=star_catalog,
@@ -113,12 +246,14 @@ class WebUI:
             self._server = None
             return False
         self._thread = threading.Thread(target=self._server.serve_forever, name="ylgwlo-webui", daemon=True)
+        threading.Thread(target=self.accounts.run, name="ylgwlo-accounts", daemon=True).start()
         self._thread.start()
         logger.info(f"【兑换WebUI】已启动 {self.host}:{self.port}，链接前缀 {self.root}")
         return True
 
     def stop(self):
         if self._server:
+            self.accounts.stop()
             try:
                 self._server.shutdown()
                 self._server.server_close()
@@ -576,6 +711,27 @@ def _make_handler(webui: WebUI):
                 return self._text(404, "链接无效或已失效，请重新私聊机器人获取")
             return self._send(404, page, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
 
+        def _account_stream(self, uid):
+            self.close_connection = True
+            try:
+                self.connection.settimeout(10)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-transform")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                if uid is None:
+                    data = json.dumps({"invalid": True, "error": "链接无效或已失效"})
+                    self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                    return
+                with closing(webui.accounts.messages(uid)) as messages:
+                    for event in messages:
+                        self.wfile.write(event)
+                        self.wfile.flush()
+            except OSError:
+                pass  # 关闭标签页、切换页面或网络断开
+
         # ---- routes ----
         def do_GET(self):
             try:
@@ -613,6 +769,8 @@ def _make_handler(webui: WebUI):
                         return self._invalid_page()
                     html = (WEB_DIR / ("index.html" if parts[0] == "w" else "game.html")).read_bytes()
                     return self._send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+                if len(parts) == 3 and parts[0] == "api" and parts[2] == "account":
+                    return self._account_stream(self._user_from_token(parts[1]))
                 if len(parts) == 3 and parts[0] == "api" and parts[2] == "state":
                     uid = self._user_from_token(parts[1])
                     if uid is None:

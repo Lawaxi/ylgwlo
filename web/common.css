@@ -26,17 +26,27 @@ body {
     display: flex; align-items: center; gap: 12px;
     padding: calc(12px + env(safe-area-inset-top)) 0 12px;
   }
-.account { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 20px; }
+.account { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.account-line { display: flex; align-items: center; max-width: 100%; gap: 20px; }
+#cooldown {
+  max-width: 100%; padding: 2px 7px; border-radius: 5px; font-size: 12px;
+  color: #59616f; background: var(--line); font-variant-numeric: tabular-nums;
+}
+@media (prefers-color-scheme: dark) {
+  #cooldown { color: #c1c7d1; }
+}
 .uid { font-weight: 600; display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
 .uid small { color: var(--muted); font-weight: 400; margin-right: 6px; flex: none; }
 .uid span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14em; }
-.balances, .stat { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.balances, .stat { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .stat { gap: 3px; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
 .stat img { width: 22px; height: 22px; }
 @media (max-width: 620px) {
-  .uid { flex-basis: 100%; }
   .top { gap: 8px; }
+  .account-line { gap: 10px; }
+  .balances { gap: 7px; }
   .stat { font-size: 14px; }
+  .stat img { width: 19px; height: 19px; }
 }
 button {
     font: inherit; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer;
@@ -49,9 +59,21 @@ button:disabled { opacity: .45; cursor: not-allowed; }
     font-size: 13px; font-weight: 600; white-space: nowrap;
   }
 .exch img { width: 18px; height: 18px; }
+@media (max-width: 480px) {
+  .exch { display: grid; grid-template-columns: auto auto; gap: 0 3px; padding: 5px 8px; }
+  .exch > span:first-child { grid-column: 1 / -1; }
+  .exch img { justify-self: end; }
+  .exch #cost { justify-self: start; }
+}
 @media (max-width: 380px) {
-  .exch { padding-inline: 7px; }
   .exch .extra { display: none; }
+  .account-line, .top, .balances { gap: 6px; }
+  .uid small { margin-right: 3px; }
+  .uid, .stat { font-size: 13px; }
+  .stat { gap: 2px; }
+  .stat img { width: 17px; height: 17px; }
+  .top .nav-toggle { width: 40px; height: 40px; }
+  #cooldown { font-size: 11px; padding-inline: 5px; }
 }
 .nav { position: relative; flex: none; }
 .icon {

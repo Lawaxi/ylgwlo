@@ -24,6 +24,16 @@
     "description": "数据库名",
     "default": "lottery"
   },
+  "cooldown_table": {
+    "type": "string",
+    "description": "抽奖冷却表名，与抽卡插件的 cooldown_table 保持一致。两个卡池共用时只需填这一项。",
+    "default": "lottery_cooldown"
+  },
+  "idol_cooldown_table": {
+    "type": "string",
+    "description": "地偶单独使用的冷却表名。留空时与 48 共用上面的冷却表。",
+    "default": ""
+  },
   "bring_threshold": {
     "type": "int",
     "description": "带走老婆的最低情愫值（WebUI 中 ≥ 此值显示橙色外框，请与 ylgwlo 插件保持一致）",

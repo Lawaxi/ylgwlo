@@ -2,6 +2,11 @@ button.ghost { background: transparent; color: var(--text); border: 1px solid va
 button.orange { background: var(--orange); }
 #count { margin-right: auto; font-weight: 600; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+/* 仅背包使用三等分，包括地偶成员模式下每个地区的子网格。 */
+@media (max-width: 767px), (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  #bag .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(6px, 2vw, 10px); }
+  #bag .c { min-width: 0; }
+}
 .c.hi { border-color: var(--orange); }
 .c .ph { aspect-ratio: 3 / 4; background: var(--line); }
 .c.sq .ph { aspect-ratio: 1 / 1; }

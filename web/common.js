@@ -21,11 +21,14 @@ $('app').insertAdjacentHTML('afterbegin', `
   </template>
   <header class="top">
     <div class="account">
-      <div class="uid"><small>账号</small><span id="uid">-</span></div>
-      <div class="balances">
-        <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
-        <div class="stat" title="抽奖次数"><img src="../static/fate.webp" alt="抽奖次数"><span id="entries">-</span></div>
+      <div class="account-line">
+        <div class="uid"><small>账号</small><span id="uid">-</span></div>
+        <div class="balances">
+          <div class="stat" title="金币"><img src="../static/primogem.webp" alt="金币"><span id="coins">-</span></div>
+          <div class="stat" title="抽奖次数"><img src="../static/fate.webp" alt="抽奖次数"><span id="entries">-</span></div>
+        </div>
       </div>
+      <div id="cooldown" role="timer">同步中…</div>
     </div>
     <button id="exch" class="exch" title="兑换 1 次抽奖" disabled>
       <span>兑换 1 次<span class="extra">抽奖</span></span><img src="../static/primogem.webp" alt="金币"><span id="cost">20</span>
@@ -79,6 +82,7 @@ function call(path, body, signal) {
   });
 }
 function showFatal(msg) {
+  closeAccount();
   $('app').hidden = true;
   if ($('dock')) $('dock').hidden = true;
   var f = $('fatal'); f.hidden = false;
@@ -88,11 +92,70 @@ var navItems = $('navList').querySelectorAll('[data-page]');
 var page = null, state = null, busy = false;
 // 各页面在这里挂自己的逻辑
 var hooks = { pending: function () { return false; }, top: function () {}, apply: function () {}, setPage: function () {} };
+// 一条 SSE 连接同步金币、次数和冷却。切换卡池只切换显示，不重复建立连接。
+var accountSource = null, accountRetry = null, cooldownTimer = null;
+var accountDraws = null, clockOffset = 0, accountPaused = false;
+function renderCooldown() {
+  clearTimeout(cooldownTimer);
+  if (!accountDraws) return;
+  var idol = page === 'idol' || (page === 'sense' && $('senseSwitch').classList.contains('right'));
+  var draw = accountDraws[idol && 'idol' in accountDraws ? 'idol' : '48'];
+  var label = $('cooldown');
+  if (!draw) { label.textContent = '冷却时间暂不可用'; return; }
+  var ms = draw.until * 1000 - (Date.now() + clockOffset);
+  if (ms <= 0) { label.textContent = '现在可以更换老婆了'; return; }
+  var sec = Math.ceil(ms / 1000);
+  label.textContent = Math.floor(sec / 3600) + '小时' + Math.floor(sec / 60) % 60 + '分钟' +
+    sec % 60 + '秒后' + (draw.reset ? '重置' : '可更换');
+  // 依据服务端截止时间重算，切回后台标签页时不会积累误差。
+  cooldownTimer = setTimeout(renderCooldown, (ms - 1) % 1000 + 10);
+}
+function closeAccount() {
+  clearTimeout(accountRetry);
+  clearTimeout(cooldownTimer);
+  if (accountSource) accountSource.close();
+  accountSource = accountRetry = null;
+}
+function connectAccount() {
+  if (!state || accountPaused || $('app').hidden || accountSource || accountRetry) return;
+  if (!window.EventSource) { $('cooldown').textContent = '浏览器不支持实时同步'; return; }
+  var source = accountSource = new EventSource('../api/' + token + '/account');
+  source.onmessage = function (event) {
+    if (source !== accountSource) return;
+    var data = JSON.parse(event.data);
+    if (data.invalid) { showFatal(data.error); return; }
+    clockOffset = data.server_ms - Date.now();
+    accountDraws = data.draws;
+    renderCooldown();
+    if (state.coins !== data.coins || state.entries !== data.entries) {
+      state.coins = data.coins;
+      state.entries = data.entries;
+      renderTop();   // 只更新账号和相关按钮，不重绘背包或清空选择
+    }
+  };
+  source.onerror = function () {
+    if (source !== accountSource) return;
+    // 普通掉线由 EventSource 自动重连，代理返回错误状态时才需要手动重建。
+    if (source.readyState === EventSource.CLOSED) {
+      accountSource = null;
+      accountRetry = setTimeout(function () { accountRetry = null; connectAccount(); }, 5000);
+    }
+  };
+}
+window.addEventListener('pagehide', function () { accountPaused = true; closeAccount(); });
+window.addEventListener('pageshow', function () {
+  accountPaused = false;
+  renderCooldown(); connectAccount();
+});
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && !accountPaused) { renderCooldown(); connectAccount(); }
+});
 function renderSwitch(id, right) {
   var bar = $(id), buttons = bar.querySelectorAll('button');
   bar.classList.toggle('right', right);
   buttons[0].setAttribute('aria-pressed', String(!right));
   buttons[1].setAttribute('aria-pressed', String(right));
+  if (id === 'senseSwitch') renderCooldown();
 }
 function renderTop() {
   $('uid').textContent = state.nick; $('uid').title = state.nick;
@@ -101,6 +164,7 @@ function renderTop() {
   $('cost').textContent = state.entry_cost;
   $('exch').disabled = busy || hooks.pending() || parseFloat(state.coins) < state.entry_cost;
   hooks.top();
+  connectAccount();
 }
 // 按服务器返回的游戏列表显示菜单里的游戏项
 function renderGameMenu() {
@@ -113,6 +177,7 @@ function renderGameMenu() {
   $('gameMenu').hidden = $('gameDivider').hidden = !anyGame;
 }
 function markNav() {
+  renderCooldown();
   navItems.forEach(function (item) {
     if (item.dataset.page !== page) { item.removeAttribute('aria-current'); return; }
     if (!item.hasAttribute('aria-current')) {
