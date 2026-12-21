@@ -31,8 +31,9 @@ STATIC_FILES = {
     "fate.webp": "Item_Intertwined_Fate.webp",
 }
 SHARED_FILES = {
-    "common.css": "text/css; charset=utf-8",
-    "common.js": "application/javascript; charset=utf-8",
+    f"{name}.{ext}": mime
+    for name in ("base", "common", "index", "game", "reward", "detail", "request")
+    for ext, mime in (("css", "text/css; charset=utf-8"), ("js", "application/javascript; charset=utf-8"))
 }
 KINDS = ("48", "idol")  # 卡牌类型：48 / 地偶
 IMAGE_API = "https://www.snh48.com/images/member/zp_{}.jpg"

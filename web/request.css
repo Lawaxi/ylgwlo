@@ -1,0 +1,68 @@
+:root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
+    --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb; --green: #22a35a; --red: #e5484d;
+  }
+@media (prefers-color-scheme: dark) {
+    :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; }
+  }
+body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 16px 14px 40px;
+  }
+.back { display: inline-block; margin-bottom: 12px; color: var(--accent); text-decoration: none; font-weight: 600; }
+.panel { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+button {
+    font: inherit; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer; background: var(--accent); color: #fff;
+  }
+button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+button.small { padding: 4px 12px; font-size: 13px; }
+button.green { background: var(--green); }
+button.red { background: var(--red); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.c {
+    position: relative; background: var(--card); border: 2px solid var(--gray); border-radius: 8px; overflow: hidden;
+  }
+.c.hi { border-color: var(--orange); }
+.c.pick { cursor: pointer; }
+.c .ph { aspect-ratio: 3 / 4; background: var(--line); }
+.c.sq .ph { aspect-ratio: 1 / 1; }
+.c .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.c .meta { padding: 5px 6px 6px; text-align: center; }
+.c .s { font-size: 12px; color: var(--muted); }
+.c.hi .s { color: var(--orange); font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.coin { width: 18px; height: 18px; vertical-align: -3px; margin-right: 4px; }
+.head { display: flex; gap: 16px; align-items: stretch; }
+.head .card { width: 120px; flex: none; }
+.head .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.info { margin-bottom: 10px; }
+.info .lab { color: var(--muted); font-size: 13px; }
+.info .val { font-size: 17px; font-weight: 600; }
+#who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.info .val.mine { color: var(--accent); }
+.act { margin-top: auto; display: flex; justify-content: flex-end; gap: 8px; }
+.notice { text-align: center; color: var(--muted); padding: 10px 0; }
+.stitle { font-weight: 600; margin-bottom: 10px; }
+.item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.item:first-of-type { border-top: 0; }
+.item .card { width: 72px; flex: none; }
+.item .who { flex: 1; min-width: 0; }
+.item .who .u { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .who .u.mine { color: var(--accent); }
+.item .who .sub { color: var(--muted); font-size: 13px; }
+.item .btns { display: flex; gap: 8px; flex: none; }
+.empty { text-align: center; color: var(--muted); padding: 24px 0; }
+.modal { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal .box { width: 100%; max-width: 520px; max-height: 80vh; overflow: auto; background: var(--card); border-radius: 12px; padding: 18px; }
+.modal .mt { font-weight: 600; margin-bottom: 4px; }
+.modal .mh { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+.modal .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.modal input {
+    width: 100%; font: inherit; padding: 9px 12px; border-radius: 8px; outline: none;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  }
+.toast {
+    position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
+    padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 4000;
+  }

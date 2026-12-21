@@ -1,0 +1,10 @@
+.reward-row { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+.reward-row:first-child { border-top:none; }
+.reward-info b img { width:18px; height:18px; vertical-align:-3px; margin-right:2px; }
+.reward-amount { color:var(--accent); }
+.reward-info { flex:1; min-width:0; }
+.reward-info b, .reward-info small { display:block; }
+.reward-info small { color:var(--muted); }
+.reward-row button { flex:none; min-width:76px; }
+.reward-row button:disabled { background:var(--gray); color:#fff; opacity:.7; }
+.reward-tip { margin:0 0 8px; font-size:13px; color:var(--muted); }

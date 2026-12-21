@@ -26,7 +26,7 @@ def _played_today(cur, uid, since):
 
 # daily=True：每天 0 点刷新；False：只能领一次
 REWARDS = {
-    "daily_game": {"title": "每日进行一次游戏", "amount": 10, "daily": True, "done": _played_today},
+    "daily_game": {"title": "每日进行一次游戏", "desc": "下注一次猜情愫、猜卡面，或完成一局Hi-Lo完成", "amount": 10, "daily": True, "done": _played_today},
 }
 
 
@@ -50,7 +50,7 @@ class RewardManager:
     def listing(self, uid):
         today, since = self._now()
         with self.db._transaction() as cur:
-            return [{"type": key, "title": item["title"], "amount": item["amount"],
+            return [{"type": key, "title": item["title"], "desc": item["desc"], "amount": item["amount"],
                      "status": self._status(cur, uid, key, item, today, since)[0]}
                     for key, item in REWARDS.items()]
 

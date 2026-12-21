@@ -1,0 +1,10 @@
+/* 所有页面共用的基础样式 */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.wrap { max-width: 860px; margin: 0 auto; }
+.c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast.on { opacity: 1; }
+.fatal {
+    margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px;
+    text-align: center; color: var(--text);
+  }

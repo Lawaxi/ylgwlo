@@ -1,4 +1,4 @@
-/* 卡牌页与游戏页共用样式 */
+/* 带账号栏和菜单的页面（卡牌 / 游戏 / 奖励） */
 :root {
     --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7b8190;
     --orange: #f59e0b; --gray: #c4c8d0; --accent: #3b82f6; --line: #e5e7eb;
@@ -12,18 +12,15 @@
   :root { --bg: #14161b; --card: #1f232b; --text: #e8eaf0; --muted: #8b92a3; --gray: #4a505d; --line: #2c313b; --nav-tint: #233751; --nav-ink: #97c2ff;
       --green-ink: #58e2b4; --red-ink: #ff93a5; --green-soft: #173a2f; --win-bg: var(--card); --loss-bg: var(--card); }
 }
-* { box-sizing: border-box; }
 html { width: 100%; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (pointer: coarse) {
   body .search, body .modal input { font-size: 16px; }
 }
-[hidden] { display: none !important; }
 body {
     width: 100%; margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     padding: 0 max(12px, env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
-.wrap { max-width: 860px; margin: 0 auto; }
 .top {
     position: sticky; top: 0; z-index: 1100; background: var(--bg);
     display: flex; align-items: center; gap: 12px;
@@ -117,7 +114,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
     position: relative; background: var(--card); border: 2px solid var(--gray); border-radius: 8px;
     overflow: hidden; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
   }
-.c .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c .s { font-size: 12px; color: var(--muted); }
 .empty, .hint { text-align: center; color: var(--muted); padding: 40px 0; }
 .search {
@@ -140,7 +136,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
     position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff;
     padding: 9px 16px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2000;
   }
-.toast.on { opacity: 1; }
 .switch {
     position: relative; display: flex; padding: 3px; border-radius: 12px;
     background: var(--bg); width: clamp(128px, 38vw, 160px); touch-action: pan-y;
@@ -155,10 +150,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
     background: transparent; color: var(--muted); font-size: 14px; font-weight: 600;
   }
 .switch button[aria-pressed="true"] { color: #fff; }
-.fatal {
-    margin: 40px 0 0; padding: 28px 18px; background: var(--card); border-radius: 12px;
-    text-align: center; color: var(--text);
-  }
 .empty.small { padding: 14px 0; }
 .modal {
     position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45);
