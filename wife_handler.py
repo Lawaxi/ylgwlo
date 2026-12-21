@@ -2,6 +2,8 @@ import json
 import random
 import threading
 import time
+from datetime import datetime, timedelta
+from .schedule_task import parse_hhmm, get_tz
 from pathlib import Path
 from typing import Dict, List, Optional
 import astrbot.api.message_components as Comp
@@ -24,8 +26,6 @@ class WifeHandler:
         self.db = db
         self.cfg = cfg
         
-        self.last_time: Dict[int, int] = {}
-        self.burst_used: set = set()  # 每日重置后已用掉「不计冷却的第一次」的用户
         self.group_update: List[int] = []
         self.last_wish_target: Dict[int, str] = {}
         self.star_in_birthday: List[int] = []
@@ -210,28 +210,24 @@ class WifeHandler:
             
             current_time = int(time.time())
             
-            last = self.last_time.get(internal_user_id)
-            two_hours = 2 * 3600
-            
-            if last is not None and current_time - last < two_hours:
-                # 冷却中：有抽奖次数则直接使用，否则提示等待
+            tz = get_tz(self.cfg.get("reset_timezone", "Asia/Shanghai"))
+            local_now = datetime.fromtimestamp(current_time, tz)
+            reset = parse_hhmm(self.cfg.get("reset_time", "08:00"))
+            boundary = local_now.replace(hour=reset.hour, minute=reset.minute, second=0, microsecond=0)
+            if local_now < boundary:
+                boundary -= timedelta(days=1)
+            allowed, cooldown_time = self.db.claim_draw(internal_user_id, current_time, int(boundary.timestamp()))
+            if not allowed:
                 if chance > 0 and self.db.consume_entry(internal_user_id):
                     chance -= 1
                     use_chance = True
+                    self.db._execute_update(f"UPDATE {self.db.cooldown_table} SET last_time=%s WHERE user_id=%s", (current_time, internal_user_id))
+                    cooldown_time = current_time
                 else:
-                    wait_msg = WifeUtil.get_changing_time_bet(last)
-                    yield event.chain_result([
-                        Comp.At(qq=user_id),
-                        Comp.Plain(f"\n{wait_msg}")
-                    ])
+                    wait_msg = WifeUtil.get_changing_time_bet(cooldown_time)
+                    yield event.chain_result([Comp.At(qq=user_id), Comp.Plain(f"\n{wait_msg}")])
                     return
-            elif last is None and internal_user_id not in self.burst_used:
-                # 每日重置后的第一次抽奖：不计冷却，可以连抽第二次
-                self.burst_used.add(internal_user_id)
-            else:
-                # 第二次抽奖（或冷却已结束后的抽奖）：从现在开始计冷却
-                self.last_time[internal_user_id] = current_time
-            
+
             # 每日第一：每个群每天（重置时间后）第一次成功抽奖的用户
             if group_id not in self.group_update:
                 self.group_update.append(group_id)
@@ -267,6 +263,7 @@ class WifeHandler:
             
             wish_msg = ""
             wish_success = False
+            wish_result = None
             
             if Wish.contains(internal_user_id):
                 wish = Wish.get(internal_user_id)
@@ -279,20 +276,18 @@ class WifeHandler:
                     sense = min(sense + 10, 100)
                     wish_msg = f"\n许愿成功：本次情愫 {sense - 10}% 增加为 {sense}%！coins+20"
                     Wish.remove(internal_user_id)
-                    self.db.remove_wish(group_id, user_id)
+                    wish_result = (wish.remaining_tries, 2)
                 else:
                     time_last = wish.reduce()
                     if time_last <= 0:
                         self.last_wish_target[internal_user_id] = target
-                        self.db.remove_wish(group_id, user_id)
+                        wish_result = (0, 1)
                     else:
-                        self.db.add_or_update_wish(
-                            group_id, user_id, target, time_last
-                        )
+                        wish_result = (time_last, 0)
                     wish_msg = f"\n许愿 {target} 失败，您可以重新许愿。" if time_last == 0 \
                             else f"\n当前许愿 {target} 剩余 {time_last} 次。"
             
-            self.db.append_lottery_record(
+            record_id = self.db.append_lottery_record(
                 group_id, 
                 internal_user_id, 
                 wife_id, 
@@ -301,6 +296,9 @@ class WifeHandler:
                 wish_success
             )
             
+            if wish_result is not None:
+                self.db.update_wish_result(group_id, user_id, *wish_result, record_id)
+
             group_name = wife_obj.get("g", "")
             team_name = wife_obj.get("t", "")
             display_group = GroupNameUtil.get_group_name(group_name)
@@ -351,7 +349,7 @@ class WifeHandler:
             if pocket_id != "0":
                 msg_parts.append(Comp.Plain(f"\n{self._get_msg('pocketIdMsg', '口袋ID: %s', pocket_id)}"))
             
-            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(self.last_time.get(internal_user_id, 0))}"))
+            msg_parts.append(Comp.Plain(f"\n{WifeUtil.get_changing_time(cooldown_time)}"))
             
             if chance > 0 or use_chance:
                 if use_chance:
@@ -543,8 +541,6 @@ class WifeHandler:
         """
         self.group_update.clear()
         Chance.reset_all()
-        self.last_time.clear()  # 冷却重置：每人重置后可连抽两次，第二次起计冷却
-        self.burst_used.clear()
         # 重新获取成员数据，只增不减：本地没有的追加到 star_data.json 末尾（先同步，新成员也能成为今日 UP）
         try:
             self.new_member_names = self.config.sync_star_data()
@@ -554,8 +550,7 @@ class WifeHandler:
         return self.roll_up(self.get_groups())
     
     def reset_user(self, user_id: int):
-        self.last_time.pop(user_id, None)
-        self.burst_used.discard(user_id)
+        self.db.reset_draw(user_id)
     
     def reset_birthday_list(self):
         self.star_in_birthday.clear()

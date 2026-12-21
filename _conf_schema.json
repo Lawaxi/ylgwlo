@@ -1,4 +1,5 @@
 {
+  "cooldown_table": {"type": "string", "description": "冷却记录表名（两个插件同名则共享）", "default": "lottery_cooldown"},
   "target_group": {
     "type": "string",
     "description": "目标群号（逗号分隔可多个）",

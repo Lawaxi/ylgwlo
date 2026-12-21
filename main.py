@@ -34,7 +34,8 @@ class WifeLotteryPlugin(Star):
             "port": self.cfg.get("db_port"),
             "user": self.cfg.get("db_user"),
             "password": self.cfg.get("db_password"),
-            "database": self.cfg.get("db_name")
+            "database": self.cfg.get("db_name"),
+            "cooldown_table": self.cfg.get("cooldown_table", "lottery_cooldown")
         }
 
         self.config = Config(self.cfg)
